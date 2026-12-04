@@ -257,8 +257,9 @@ main{flex:1;min-height:0;position:relative}
                     (CÓDIGO-AAMM-SEQ + revisão Rn) e histórico em planilha Google via Apps Script
    v1.8 2026-11-27  planilha online ligada (URL do App da Web)
    v1.9 2026-11-28  formato leve (coordenadas 1 cm + gzip, ~5x menor); dados de cada revisão em arquivo no Drive
-                    (planilha vira só índice); botão Backup leve (.json.gz) que reabre pelo Abrir… */
-const APP_VERSION = 'v1.9';
+                    (planilha vira só índice); botão Backup leve (.json.gz) que reabre pelo Abrir… 
+   v1.10 2026-12-04 numeração BI-NN-AAMM-SEQ (nº do consultor no lugar da sigla); número antigo é convertido */
+const APP_VERSION = 'v1.10';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -1363,8 +1364,8 @@ ${pastas}
 }
 
 /* ======================= PLANILHA ONLINE (numeração única + histórico) =======================
-   Número: CÓDIGO-AAMM-SEQ (ex.: JP-2611-07) — código do consultor, ano/mês, sequência do consultor no mês.
-   Cada alteração reenviada vira uma revisão do MESMO número: JP-2611-07 R1, R2…
+   Número: BI-NN-AAMM-SEQ (ex.: BI-01-2612-07) — Bolsa Irriga, nº do consultor, ano/mês, sequência do consultor no mês.
+   Cada alteração reenviada vira uma revisão do MESMO número: BI-01-2612-07 R1, R2…
    Backend: planilha Google + Apps Script (arquivo planilha-apps-script.gs). Cole a URL do "App da Web" abaixo. */
 const PLANILHA_PADRAO = 'https://script.google.com/macros/s/AKfycbz5TLVYrvD76ffuj7jPGCzpl2uyGeK-iBOCICvdoakYzmB8tncfcYA_rjFoXnDJTeY/exec';
 const PLANILHA_URL = (()=>{ try{ return localStorage.getItem('protocolo_bi_planilha') || PLANILHA_PADRAO; }catch(e){ return PLANILHA_PADRAO; } })();
@@ -1422,12 +1423,12 @@ async function carregarConsultores(){
   aplicarConsultores(); atualizarEnvio();
 }
 function aplicarConsultores(){
-  const el=$('f_consultor'); if(!el || !PLANILHA_URL || !consultores.length || el.tagName==='SELECT') return;
-  const sel=document.createElement('select'); sel.id='f_consultor';
+  const el=$('f_consultor'); if(!el || !PLANILHA_URL || !consultores.length) return;
+  const sel = el.tagName==='SELECT' ? el : document.createElement('select'); sel.id='f_consultor';   // já é lista: só atualiza as opções
   sel.innerHTML=`<option value="" disabled>Selecione…</option>`+consultores.map(c=>`<option value="${esc(c.nome)}">${esc(c.nome)} (${esc(c.codigo)})</option>`).join('');
   sel.value = consultores.some(c=>c.nome===S.form.consultor) ? S.form.consultor : '';
   sel.onchange=()=>{ S.form.consultor=sel.value; salvar(); atualizarEnvio(); $('row_consultor')?.classList.remove('falta'); };
-  el.replaceWith(sel);
+  if(sel!==el) el.replaceWith(sel);
 }
 async function pegarPin(codigo, forcar){
   let pin=''; try{ pin=localStorage.getItem(LS_PIN+codigo)||''; }catch(e){}
@@ -1455,7 +1456,7 @@ async function registrar(){
   const codigo=codigoConsultor();
   if(!codigo) throw new Error('consultor não encontrado na planilha — escolha o consultor na lista');
   const h=hashDados();
-  if(S.proto?.numero && S.proto.hash===h) return;
+  if(S.proto?.numero && S.proto.hash===h && /^BI-/.test(S.proto.numero)) return;   // número antigo (JP-…) passa no servidor p/ virar BI-…
   const f=S.form;
   const pac = await pacoteParaEnvio();
   const j = await comPin(codigo, pin=>api({acao:'salvar', codigo, pin, numero:S.proto?.numero||'', hash:h,

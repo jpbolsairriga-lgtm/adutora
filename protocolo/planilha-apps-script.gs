@@ -2,13 +2,16 @@
  * Protocolo de Projetos — Bolsa Irriga
  * Planilha online: numeração única de protocolos + histórico de revisões.
  *
- * NÚMERO:  CÓDIGO-AAMM-SEQ   ex.: JP-2611-07
- *          CÓDIGO = código do consultor (aba Consultores) · AAMM = ano/mês · SEQ = sequência do consultor no mês
- * REVISÃO: alterações reenviadas mantêm o número e ganham revisão: JP-2611-07 R1, R2…
+ * NÚMERO:  BI-NN-AAMM-SEQ   ex.: BI-01-2612-07
+ *          BI = Bolsa Irriga · NN = número do consultor (aba Consultores, 01, 02…) · AAMM = ano/mês
+ *          SEQ = sequência do consultor no mês
+ * REVISÃO: alterações reenviadas mantêm o número e ganham revisão: BI-01-2612-07 R1, R2…
+ * (v3) Códigos antigos em letras (JP, AA…) viram números na ordem da aba Consultores e os protocolos
+ *      já gravados são renumerados sozinhos (planilha + nome dos arquivos); o número antigo continua aceito.
  *
  * ARMAZENAMENTO (v2):
  *  - A planilha guarda só o ÍNDICE (uma linha leve por revisão) → continua rápida com o passar dos anos.
- *  - Cada revisão vira um arquivo compactado na pasta "Dados" (ao lado da planilha): "JP-2611-07 R1.json.gz".
+ *  - Cada revisão vira um arquivo compactado na pasta "Dados" (ao lado da planilha): "BI-01-2612-07 R1.json.gz".
  *  - Backup automático semanal da planilha na pasta "Backups" (mantém as 12 últimas cópias).
  *  - Protocolos salvos no formato antigo (JSON dentro da planilha) são migrados sozinhos para arquivos.
  *
@@ -16,7 +19,7 @@
  *  1. Extensões → Apps Script na planilha. Apague o conteúdo e cole ESTE arquivo inteiro. SALVE (Ctrl+S).
  *  2. Escolha a função "configurar" e clique em Executar → autorize (inclui acesso ao Drive para criar os arquivos).
  *     Cria/atualiza as abas, as pastas Dados e Backups, migra o formato antigo e liga o backup semanal.
- *  3. Na aba Consultores: Nome, Código (2 letras, único), PIN (4 a 6 dígitos), Ativo (Sim/Não).
+ *  3. Na aba Consultores: Nome, Código (número 01, 02… — único e NUNCA reaproveitado), PIN (4 a 6 dígitos), Ativo (Sim/Não).
  *  4. 1ª vez: Implementar → Nova implementação → App da Web (Executar como: Eu · Quem tem acesso: Qualquer pessoa).
  *     Atualização: Implementar → Gerir implementações → lápis (editar) → Versão: "Nova versão" → Implementar.
  *     (a URL /exec continua a mesma)
@@ -65,7 +68,7 @@ function garantirAbas(){
   if(!c) c = ss.insertSheet(ABA_C);
   if(c.getLastRow() === 0){
     c.getRange('A:E').setNumberFormat('@');
-    c.appendRow(CAB_C); c.appendRow(['Nome do Consultor','JP','1234','Sim','']); c.setFrozenRows(1);
+    c.appendRow(CAB_C); c.appendRow(['Nome do Consultor','01','1234','Sim','']); c.setFrozenRows(1);
   }
   let p = ss.getSheetByName(ABA_P);
   if(!p) p = ss.insertSheet(ABA_P);
@@ -75,6 +78,44 @@ function garantirAbas(){
   } else if(p.getRange(1, COL_ARQ).getDisplayValue() !== CAB_P[COL_ARQ-1]){
     migrar(p);                                   // formato antigo → arquivos
   }
+  renumerar(c, p);                               // códigos em letras → números (BI-NN-…)
+}
+/* números de consultor sempre com 2 dígitos: "1" → "01" */
+function normCod(x){ const s = String(x == null ? '' : x).trim().toUpperCase(); return /^\d+$/.test(s) ? (s.length < 2 ? '0' + s : s) : s; }
+function pad2(n){ const s = String(n); return s.length < 2 ? '0' + s : s; }
+/* v3: consultores com código em letras ganham número (ordem da aba) e os protocolos deles são renumerados:
+   JP-2611-01 → BI-01-2611-01 (planilha + nome do arquivo). O mapa antigo→novo fica guardado p/ aceitar o número velho. */
+function renumerar(c, p){
+  const n = c.getLastRow(); if(n < 2) return;
+  const cods = c.getRange(2, 2, n-1, 1).getDisplayValues().map(r => String(r[0]).trim().toUpperCase());
+  if(!cods.some(x => x && !/^\d+$/.test(x))) return;
+  let max = 0; cods.forEach(x => { if(/^\d+$/.test(x)) max = Math.max(max, parseInt(x, 10)); });
+  const mapa = {};
+  const novos = cods.map(x => { if(!x || /^\d+$/.test(x)) return [x ? normCod(x) : x]; if(!mapa[x]) mapa[x] = pad2(++max); return [mapa[x]]; });
+  c.getRange(2, 2, n-1, 1).setNumberFormat('@').setValues(novos);
+  const props = PropertiesService.getScriptProperties();
+  let renum = {}; try{ renum = JSON.parse(props.getProperty('RENUM') || '{}'); }catch(e){}
+  const m = p.getLastRow();
+  if(m >= 2){
+    const vals = p.getRange(2, 1, m-1, COL_ARQ).getDisplayValues();
+    vals.forEach((r, i) => {
+      const novo = mapa[String(r[4]).trim().toUpperCase()]; if(!novo) return;
+      const g = /^[A-Z]+-(\d{4})-(\d+)$/.exec(String(r[0]).trim());
+      const numero = g ? 'BI-' + novo + '-' + g[1] + '-' + pad2(parseInt(g[2], 10)) : r[0];
+      if(g) renum[String(r[0]).trim()] = numero;
+      const rev = Number(r[1]) || 0, completo = numero + (rev ? ' R' + rev : '');
+      p.getRange(i+2, 1, 1, 5).setNumberFormat('@').setValues([[numero, String(rev), completo, r[3], novo]]);
+      const arq = String(r[COL_ARQ-1] || '');
+      if(arq && arq.charAt(0) !== '{'){ try{ DriveApp.getFileById(arq).setName(completo + '.json.gz'); }catch(e){} }
+    });
+  }
+  props.setProperty('RENUM', JSON.stringify(renum));
+  Logger.log('Consultores renumerados: ' + JSON.stringify(mapa) + ' · protocolos: ' + JSON.stringify(renum));
+}
+/* número no formato antigo (JP-2611-01) → novo (BI-01-2611-01) */
+function traduzir(numero){
+  numero = String(numero || '').trim(); if(!numero) return numero;
+  try{ const r = JSON.parse(PropertiesService.getScriptProperties().getProperty('RENUM') || '{}'); return r[numero] || numero; }catch(e){ return numero; }
 }
 /* move o JSON que ficava nas colunas N, O, P… para arquivos .json.gz e deixa só o ID/link */
 function migrar(sh){
@@ -123,21 +164,21 @@ function rotear(p){
   try{
     garantirAbas();
     switch(p.acao){
-      case 'consultores': return {ok:true, versao:2, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo}))};
+      case 'consultores': return {ok:true, versao:3, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo}))};
       case 'lista':  autenticar(p); return {ok:true, protocolos: listar(cod(p))};
-      case 'abrir':  autenticar(p); return abrir(cod(p), String(p.numero||'').trim(), String(p.gz||'') === '1');
+      case 'abrir':  autenticar(p); return abrir(cod(p), traduzir(p.numero), String(p.gz||'') === '1');
       case 'salvar': autenticar(p); return salvar(p);
     }
     return {ok:false, erro:'Ação inválida'};
   }catch(err){ return {ok:false, erro: String((err && err.message) || err)}; }
 }
-function cod(p){ return String(p.codigo||'').trim().toUpperCase(); }
+function cod(p){ return normCod(p.codigo); }
 
 function consultores(){
   const sh = planilha().getSheetByName(ABA_C);
   return sh.getDataRange().getDisplayValues().slice(1)
     .filter(r => r[0] && r[1])
-    .map(r => ({nome:String(r[0]).trim(), codigo:String(r[1]).trim().toUpperCase(), pin:String(r[2]).trim(), ativo:!/^n/i.test(String(r[3]||'Sim').trim())}));
+    .map(r => ({nome:String(r[0]).trim(), codigo:normCod(r[1]), pin:String(r[2]).trim(), ativo:!/^n/i.test(String(r[3]||'Sim').trim())}));
 }
 function autenticar(p){
   const c = consultores().find(x => x.codigo === cod(p));
@@ -149,7 +190,7 @@ function linhas(){
   const sh = planilha().getSheetByName(ABA_P);
   const n = sh.getLastRow(); if(n < 2) return [];
   return sh.getRange(2, 1, n-1, N_INDICE).getDisplayValues().map((r,i) => ({
-    row:i+2, numero:r[0], rev:Number(r[1])||0, completo:r[2], consultor:r[3], codigo:r[4], cliente:r[5], propriedade:r[6],
+    row:i+2, numero:r[0], rev:Number(r[1])||0, completo:r[2], consultor:r[3], codigo:normCod(r[4]), cliente:r[5], propriedade:r[6],
     municipio:r[7], area:r[8], tipo:r[9], data:r[10], salvo:r[11], hash:r[12]}));
 }
 function ultimaRevisao(L, numero){
@@ -180,7 +221,7 @@ function salvar(p){
   const lock = LockService.getScriptLock(); lock.waitLock(30000);   // evita número duplicado em envios simultâneos
   try{
     const sh = planilha().getSheetByName(ABA_P), tz = Session.getScriptTimeZone(), L = linhas(), codigo = cod(p);
-    let numero = String(p.numero||'').trim(), rev = 0;
+    let numero = traduzir(p.numero), rev = 0;
     if(numero){
       const u = ultimaRevisao(L, numero);
       if(!u) throw new Error('Protocolo ' + numero + ' não encontrado na planilha');
@@ -188,7 +229,7 @@ function salvar(p){
       if(u.hash && u.hash === p.hash) return {ok:true, numero:numero, rev:u.rev, igual:true};
       rev = u.rev + 1;
     } else {
-      const pref = codigo + '-' + Utilities.formatDate(new Date(), tz, 'yyMM') + '-';
+      const pref = 'BI-' + codigo + '-' + Utilities.formatDate(new Date(), tz, 'yyMM') + '-';
       let max = 0;
       L.forEach(l => { if(l.numero.indexOf(pref) === 0){ const s = parseInt(l.numero.slice(pref.length), 10); if(s > max) max = s; } });
       const seq = String(max + 1); numero = pref + (seq.length < 2 ? '0' + seq : seq);
