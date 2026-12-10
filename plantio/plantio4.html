@@ -539,7 +539,7 @@ body.apresentacao-ativa #statusBarCad{display:none;}
 <div id="titlebar">
   <img src="logo-icone-64.png" alt="Agrolinhas" onerror="this.style.display='none'">
   <div class="tb-id">
-    <h1>Agrolinhas — Sistematização de Plantio <span id="verLabel">v6.08 · Ribbon</span><span id="dotAtualizacao" title="Nova versão disponível — clique pra ver" onclick="_cliqueDotAtualizacao()"></span></h1>
+    <h1>Agrolinhas — Sistematização de Plantio <span id="verLabel">v6.09 · Ribbon</span><span id="dotAtualizacao" title="Nova versão disponível — clique pra ver" onclick="_cliqueDotAtualizacao()"></span></h1>
     <div class="tb-sub">João Paulo de Oliveira · Eng. Agrônomo</div>
   </div>
   <div id="projArqLbl"></div>
@@ -7690,15 +7690,34 @@ async function _buscarOpenTopoData(pontos, dataset, proxyBase) {
 // devolve já fundida — substitui a busca "só Google" que existia antes em cada função separadamente.
 // As 5 consultas ao OpenTopoData rodam em SEQUÊNCIA entre si (mesmo destino final, evita estourar
 // limite de taxa), mas em PARALELO com Google e Open-Meteo (destinos diferentes, sem esse risco).
-async function _buscarElevacaoFundida(pontos) {
+// v6.09: fração (0–1) da área que o DEM/curvas locais realmente cobrem — amostra uma grade 15×15
+// dentro do polígono. Usado por gerarCurvas pra não ficar sem elevação nenhuma quando a fonte local
+// é de outra área.
+function _coberturaFonteLocalNaArea(poly) {
+  const [minLng, minLat, maxLng, maxLat] = turf.bbox(poly);
+  let dentro = 0, cobertos = 0;
+  const dem = _demLocalDisponivel();
+  if(dem && !_demLocal.sampler) _demLocal.sampler = _construirAmostradorDem(_demLocal);
+  for(let i = 0; i < 15; i++) for(let j = 0; j < 15; j++) {
+    const lat = minLat + (maxLat - minLat) * (i + 0.5) / 15, lng = minLng + (maxLng - minLng) * (j + 0.5) / 15;
+    let ok; try { ok = turf.booleanPointInPolygon(turf.point([lng, lat]), poly); } catch(e) { ok = true; }
+    if(!ok) continue;
+    dentro++;
+    if(dem) { if(_demLocal.sampler(lat, lng) != null) cobertos++; }
+    else { try { if(turf.booleanPointInPolygon(turf.point([lng, lat]), _curvasLocais.coberturaPoly)) cobertos++; } catch(e) {} }
+  }
+  return dentro ? cobertos / dentro : 1;
+}
+async function _buscarElevacaoFundida(pontos, opcoes) {
   if(!pontos.length) return { valores: [], sigmaMedio: null, fontesUsadas: [] };
+  const ignorarLocal = !!(opcoes && opcoes.ignorarLocal); // v6.09: fonte local que não cobre a área
   // v4.67: DEM local importado tem prioridade MÁXIMA — acima até das curvas de nível (um raster
   // nativo é sempre mais fiel que um TIN interpolado de contornos esparsos).
-  if(_demLocalDisponivel()) return _buscarElevacaoViaDemLote(pontos);
+  if(!ignorarLocal && _demLocalDisponivel()) return _buscarElevacaoViaDemLote(pontos);
   // v4.46: curvas de nível locais (DXF) têm prioridade absoluta sobre fontes online — nem Google,
   // nem Open-Meteo, nem o proxy SRTM/Mapzen/ASTER são consultados enquanto elas estiverem ativas
   // (ponto de entrada único: qualquer função do app que busque elevação passa por aqui).
-  if(_elevacaoLocalDisponivel()) return _buscarElevacaoLocal(pontos);
+  if(!ignorarLocal && _elevacaoLocalDisponivel()) return _buscarElevacaoLocal(pontos);
   const temGoogle = !!(window.google && window.google.maps && google.maps.ElevationService);
 
   // Modo rápido: só Google, sem Open-Meteo/proxy — a fusão multi-fonte deixa o app bem mais lento
@@ -11850,7 +11869,15 @@ async function gerarCurvas() {
   // pra pedir uma grade bem mais fina sem problema. Sem fonte local, cada ponto da grade é uma
   // chamada de API online de verdade (Google/Open-Meteo/SRTM/Mapzen/ASTER) — uma grade grande
   // sobrecarregaria/estouraria limite de taxa dessas APIs, então o teto continua 50×50 ali.
-  const usandoFonteLocal = _demLocalDisponivel() || _elevacaoLocalDisponivel();
+  // v6.09: BUG relatado — "Amplitude de elevação muito pequena para gerar curvas". Com DEM/curvas
+  // locais carregados, a elevação vem EXCLUSIVAMENTE deles; se eles não cobrem a área das curvas
+  // (DEM de outra área, ou que voltou junto ao abrir um projeto .agrolinhas), nenhum ponto da
+  // grade recebia elevação, a lista ficava vazia (min=+∞, max=−∞) e caía nessa mensagem enganosa.
+  // Agora: se a fonte local não cobre NADA da área, usa a elevação online pra ela (com aviso).
+  const coberturaLocal = (_demLocalDisponivel() || _elevacaoLocalDisponivel()) ? _coberturaFonteLocalNaArea(polyRef) : null;
+  const ignorarLocal = coberturaLocal != null && coberturaLocal < 0.02;
+  const usandoFonteLocal = !ignorarLocal && (_demLocalDisponivel() || _elevacaoLocalDisponivel());
+  const avisoFonte = ignorarLocal ? `O ${_demLocalDisponivel() ? 'DEM importado' : 'arquivo de curvas importado'} não cobre esta área — usei a elevação online (Google/Copernicus) aqui. ` : '';
   const nPedido = parseInt($('curvaGrid').value);
   const n = usandoFonteLocal ? nPedido : Math.min(nPedido, 50);
   const bbox      = turf.bbox(polyRef);
@@ -11866,7 +11893,7 @@ async function gerarCurvas() {
 
   // Busca elevação com fusão multi-fonte (ver _buscarElevacaoFundida) — Google + Open-Meteo sempre,
   // +SRTM/Mapzen/ASTER se o proxy estiver configurado (ver configurarDemProxy).
-  const { valores: elevFlat, sigmaMedio, fontesUsadas } = await _buscarElevacaoFundida(allPts);
+  const { valores: elevFlat, sigmaMedio, fontesUsadas } = await _buscarElevacaoFundida(allPts, { ignorarLocal });
   // v5.17: BUG relatado com print — curvas geradas com "Usar Talhão(ões) Selecionado(s)" (v5.15)
   // paravam antes de chegar na borda real do talhão. Causa: quando o talhão (ou a área desenhada)
   // se estende além da cobertura real do DEM/curvas locais importadas, os pontos da grade fora
@@ -11885,14 +11912,22 @@ async function gerarCurvas() {
   const elevGridBruta = _preencherGradeVazios(Array.from({length:n}, (_,r) =>
     Array.from({length:n}, (_,c) => elevFlat[r*n+c])), n);
 
-  const validElevs = elevFlat.filter(v=>v!=null);
-  const minElev = Math.min(...validElevs), maxElev = Math.max(...validElevs);
+  // v6.09: laço em vez de Math.min(...array) — o espalhamento estoura a pilha com grade grande de DEM.
+  let minElev = Infinity, maxElev = -Infinity, nValidos = 0;
+  for(let i = 0; i < elevFlat.length; i++) { const v = elevFlat[i]; if(v == null || !isFinite(v)) continue; nValidos++; if(v < minElev) minElev = v; if(v > maxElev) maxElev = v; }
   curvaMinElev = minElev; curvaMaxElev = maxElev;
 
-  if(maxElev - minElev < 0.1) {
-    setStatus('Amplitude de elevação muito pequena para gerar curvas.', 'err');
+  if(!nValidos) {
+    setStatus(usandoFonteLocal
+      ? `Nenhum ponto da área tem elevação no ${_demLocalDisponivel() ? 'DEM importado' : 'arquivo de curvas importado'} (área fora dele ou só NODATA). Remova o ${_demLocalDisponivel() ? 'DEM' : 'arquivo de curvas'} local (aba Início › Dados Locais) pra usar a elevação online, ou importe um que cubra esta área.`
+      : 'Não consegui buscar a elevação online pra esta área (sem internet, ou a chave Google Maps não respondeu). Confira a conexão/chave e tente de novo.', 'err');
     $('btnCurvas').disabled = false; return;
   }
+  if(maxElev - minElev < 0.1) {
+    setStatus(`${avisoFonte}O terreno da área é praticamente plano — variação de só ${(maxElev - minElev).toFixed(2)} m (${minElev.toFixed(2)}–${maxElev.toFixed(2)} m) em ${nValidos} pontos com elevação, não dá pra traçar curvas. Se a área não é plana, a fonte de elevação está errada: confira o DEM importado (pode estar com valores constantes) ou use outra fonte.`, 'err');
+    $('btnCurvas').disabled = false; return;
+  }
+  if(avisoFonte) setTimeout(() => setStatus(avisoFonte + ($('status').textContent || ''), 'info'), 0); // depois do status do redesenho, sem apagá-lo
 
   // v5.74: a partir daqui, nada mais depende de elevação buscada — guarda tudo no cache e deixa
   // _redesenharCurvasGeradas() (compartilhada com os controles de suavização, ver lá) cuidar do
