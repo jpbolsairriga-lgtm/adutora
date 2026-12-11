@@ -274,8 +274,9 @@ main{flex:1;min-height:0;position:relative}
    v1.9 2026-11-28  formato leve (coordenadas 1 cm + gzip, ~5x menor); dados de cada revisão em arquivo no Drive
                     (planilha vira só índice); botão Backup leve (.json.gz) que reabre pelo Abrir… 
    v1.10 2026-12-04 numeração BI-NN-AAMM-SEQ (nº do consultor no lugar da sigla); número antigo é convertido
-   v1.11 2026-12-11 KML guia (referência tracejada em azul-claro, encaixe e cópia para o croqui) + Preparar para envio */
-const APP_VERSION = 'v1.11';
+   v1.11 2026-12-11 KML guia (referência tracejada em azul-claro) + Preparar para envio
+   v1.12 2026-12-11 guia é só visual: sem cópia para o croqui e sem encaixe (tudo desenhado do zero) */
+const APP_VERSION = 'v1.12';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -704,20 +705,6 @@ function encaixar(ll, exclId, soPontos, ator){
       const qx=a.x+t*dx, qy=a.y+t*dy;
       cons({pri:2, d:Math.hypot(P.x-qx,P.y-qy), qx, qy, kind:'seg', it, i});
     }
-  }
-  // guias de referência: encaixa nos vértices/trechos (prioridade menor que os itens do croqui; não cria junção)
-  if(!best || best.pri>1){
-    const pr=projOv.getProjection(), m=SNAP_PX*2, a=pr.fromContainerPixelToLatLng(new google.maps.Point(P.x-m,P.y+m)), b=pr.fromContainerPixelToLatLng(new google.maps.Point(P.x+m,P.y-m));
-    const REFIT={id:-1, tipo:'_ref'};
-    for(const r of (S.ref||[])){ if(!r.vis) continue;
-      for(const f of refLL(r)){ const bb=f.bb; if(bb.n<a.lat()||bb.s>b.lat()||bb.e<a.lng()||bb.w>b.lng()) continue;
-        const pts=f.ll.map(pxDe), n=pts.length;
-        pts.forEach((q,i)=>cons({pri:3, d:Math.hypot(P.x-q.x,P.y-q.y), ll:f.ll[i], kind:'vtx', it:REFIT, i}));
-        if(soPontos || f.g==='pt') continue;
-        const segs = f.g==='poly' ? n : n-1;
-        for(let i=0;i<segs;i++){ const A=pts[i], B=pts[(i+1)%n], dx=B.x-A.x, dy=B.y-A.y, L2=dx*dx+dy*dy; if(!L2) continue;
-          const t=Math.max(0,Math.min(1,((P.x-A.x)*dx+(P.y-A.y)*dy)/L2)); const qx=A.x+t*dx, qy=A.y+t*dy;
-          cons({pri:4, d:Math.hypot(P.x-qx,P.y-qy), qx, qy, kind:'seg', it:REFIT, i}); } } }
   }
   if(!best) return bloq ? {ll, bloq} : {ll};
   const out = best.kind==='seg' ? projOv.getProjection().fromContainerPixelToLatLng(new google.maps.Point(best.qx,best.qy))
@@ -1675,7 +1662,7 @@ function importarKML(txt){
 
 
 /* ======================= KML DE REFERÊNCIA (GUIA) =======================
-   Camadas importadas só para o consultor desenhar por cima. Ficam em S.ref (separado de S.items):
+   Camadas importadas só para o consultor VER enquanto desenha do zero (sem encaixe e sem cópia). Ficam em S.ref (separado de S.items):
    NUNCA entram no PDF, no KML exportado, na planilha nem no backup leve. "Preparar para envio" remove tudo. */
 const COR_REF='#00E5FF';
 let refOv={}, refCache={};
@@ -1709,7 +1696,7 @@ async function importarReferencia(f){
   S.ref.push(r); salvar(); desenharRef(r); renderRef(); atualizarEnvio();
   document.querySelector('nav.tabs button[data-p="paneMapa"]').click();
   setTimeout(()=>enquadrarRef(r), map?50:600);
-  aviso(`<b>Guia carregado:</b> ${esc(r.nome)} (${feats.length} elemento(s)). Ele aparece tracejado em azul-claro, serve só de referência e <b>não vai no envio</b>.`);
+  aviso(`<b>Guia carregado:</b> ${esc(r.nome)} (${feats.length} elemento(s)). Ele aparece tracejado em azul-claro, serve só para orientar — desenhe os itens do zero. <b>Não vai no envio</b>.`);
 }
 function enquadrarRef(r){
   if(!map) return; const b=new google.maps.LatLngBounds();
@@ -1718,14 +1705,12 @@ function enquadrarRef(r){
 function desenharRef(r){
   apagarRefOv(r.id); if(!map || !r.vis) return;
   const L=[], tr={path:'M 0,-1 0,1', strokeOpacity:1, strokeColor:COR_REF, scale:2.5};
-  const ligar=o=>{ o.addListener('click', e=>{ if(tool){ if(e.latLng) mapaClique(e.latLng); } else copiarRef(r, o._f); });
-    o.addListener('dblclick', e=>{ if(draft){ e.stop?.(); concluir(); } }); o.addListener('mousemove', e=>moverCursor(e.latLng)); };
   refLL(r).forEach(f=>{
     if(f.g==='pt'){ const m=new google.maps.Marker({map, position:f.ll[0], clickable:false, zIndex:0, title:f.nome,
         icon:{path:google.maps.SymbolPath.CIRCLE, scale:6, strokeColor:COR_REF, strokeWeight:2.5, fillColor:COR_REF, fillOpacity:.3}}); L.push(m); return; }
     if(f.g==='poly'){ const pg=new google.maps.Polygon({map, paths:f.ll, strokeOpacity:0, fillColor:COR_REF, fillOpacity:.07, zIndex:0, clickable:false}); L.push(pg); }
-    const pl=new google.maps.Polyline({map, path:f.g==='poly'?[...f.ll, f.ll[0]]:f.ll, strokeOpacity:0, strokeWeight:8, zIndex:0, icons:[{icon:tr, offset:'0', repeat:'12px'}]});
-    pl._f=f; ligar(pl); L.push(pl);
+    // só imagem de fundo: não é clicável, não encaixa e não pode ser copiado — tudo é desenhado do zero
+    L.push(new google.maps.Polyline({map, path:f.g==='poly'?[...f.ll, f.ll[0]]:f.ll, strokeOpacity:0, strokeWeight:8, zIndex:0, clickable:false, icons:[{icon:tr, offset:'0', repeat:'12px'}]}));
   });
   refOv[r.id]=L;
 }
@@ -1745,32 +1730,6 @@ function prepararEnvio(perguntarAntes=true){
   const R=S.ref||[]; if(!R.length) return true;
   if(perguntarAntes && !confirm(`Preparar para envio?\n\nO(s) KML(s) de referência (${R.map(r=>r.nome).join(', ')}) será(ão) removido(s) do mapa.\nO que você desenhou no croqui continua intacto.`)) return false;
   limparReferencias(); aviso('Guia de referência removido — protocolo pronto para envio.'); return true;
-}
-/* simplifica linhas de GPS (milhares de pontos) ao copiar do guia — tolerância em metros */
-function simplificar(ll, tol){
-  if(ll.length<3) return ll; const k=111320, c=Math.cos(ll[0].lat*Math.PI/180);
-  const P=ll.map(q=>[q.lng*k*c, q.lat*k]), keep=new Uint8Array(ll.length); keep[0]=keep[ll.length-1]=1;
-  const st=[[0,ll.length-1]];
-  while(st.length){ const [a,b]=st.pop(); let md=0, mi=-1; const [ax,ay]=P[a],[bx,by]=P[b], dx=bx-ax, dy=by-ay, L=Math.hypot(dx,dy)||1e-9;
-    for(let i=a+1;i<b;i++){ const d=Math.abs(dy*(P[i][0]-ax)-dx*(P[i][1]-ay))/L; if(d>md){ md=d; mi=i; } }
-    if(md>tol){ keep[mi]=1; st.push([a,mi],[mi,b]); } }
-  return ll.filter((q,i)=>keep[i]);
-}
-async function copiarRef(r, f){
-  if(!f) return;
-  const op = f.g==='poly' ? ['talhao','ampliacao'] : ['plantio','carreador','adutora','recalque'];
-  const nm = f.nome || r.nome;
-  const tipo = await perguntar('Guia: '+nm, `<p style="font-size:.85rem;margin:0 0 8px">Este traçado é só referência (não vai no envio). Quer <b>copiá-lo para o croqui</b> como um item padronizado?</p>
-    <select id="mIn">${op.map(k=>`<option value="${k}">${esc(TIPOS[k].nome)}</option>`).join('')}</select>`, ()=>$('mIn').value);
-  if(!tipo) return;
-  const it={id:seq++, tipo, path:simplificar(f.ll, 1.0).map(q=>({lat:q.lat, lng:q.lng}))};
-  if(tipo==='talhao'||tipo==='ampliacao') it.nome = nm || (tipo==='talhao' ? 'Talhão '+(S.items.filter(i=>i.tipo==='talhao').length+1) : 'Ampliação');
-  if(tipo==='plantio'){ const v=await pedirEspacamento(); if(v==null){ seq--; return; } it.esp=v; }
-  if(tipo==='talhao'){ const ok=await perguntar('Dados do talhão', `<label style="display:block;font-size:.82rem;margin-bottom:4px">Nome do talhão</label>
-      <input id="mNome" value="${esc(it.nome)}" style="margin-bottom:10px">${camposAtribHTML(it)}`, ()=>{ it.nome=$('mNome').value.trim()||it.nome; return lerAtribModal(it); });
-    if(!ok){ seq--; return; } }
-  S.items.push(it); criarOverlay(it); salvar(); selecionar(it.id); renderLista(); atualizarEnvio();
-  aviso(`Copiado do guia como <b>${esc(TIPOS[tipo].nome)}</b> (${it.path.length} pontos). Esse item agora faz parte do croqui e vai no envio.`);
 }
 $('fileRef').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return;
   try{ await importarReferencia(f); }catch(err){ alert('Não foi possível importar o guia: '+err.message); } };
