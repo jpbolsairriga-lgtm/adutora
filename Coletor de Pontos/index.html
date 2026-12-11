@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build 2026-12-11 v1.8.1 -->
+<!-- build 2026-12-11 v1.8.2 -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -443,7 +443,7 @@ body.sem-proj #btnProjRen,body.sem-proj #btnProjDel{display:none}
   <div id="lista"><div class="empty">Nenhum ponto coletado ainda.</div></div>
   <div class="note">
     CSV separado por “;” (abre direto no Excel pt-BR). TXT no formato clássico de topografia:
-    <b>Nome,Este,Norte,Cota,Obs</b>. KML abre no Google Earth com pontos, talhões, linhas de plantio e carreadores.
+    <b>Nome,Este,Norte,Cota,Obs,Precisão H,Precisão V</b> (precisões em metros, no momento da coleta; o CSV também traz as duas colunas). KML abre no Google Earth com pontos, talhões, linhas de plantio e carreadores.
     <b>DXF (3D)</b> em UTM com cota em Z: pontos (POINT) e talhões/linhas/carreadores como polilinhas 3D em camadas separadas —
     no AutoCAD Civil 3D use os pontos e as polilinhas como dados/linhas de quebra para gerar a superfície.
     O <b>ZIP do projeto</b> leva tudo num arquivo só (CSV, TXT, KML, DXF, GeoJSON e o backup do projeto).
@@ -487,8 +487,9 @@ body.sem-proj #btnProjRen,body.sem-proj #btnProjDel{display:none}
 /* ==================================================================
    VERSÃO / HISTÓRICO
    ================================================================== */
-var VERSAO_APP="1.8.1";
+var VERSAO_APP="1.8.2";
 var HISTORICO_VERSOES=[
+  {v:"1.8.2",d:"11/12/2026",t:"Precisão no momento da coleta nos arquivos CSV e TXT, em metros: horizontal (Precisao_H_m) e vertical (Precisao_V_m) no CSV; no TXT as duas entram no fim da linha (Nome,Este,Norte,Cota,Obs,Precisão H,Precisão V), sem mudar a ordem das colunas que o AutoCAD já lê."},
   {v:"1.8.1",d:"11/12/2026",t:"O app sempre abre na tela inicial, pra você escolher entre Pontos de controle (drone) e Levantamento topográfico — antes ele pulava direto pra última tela usada. Dentro de cada tela continua abrindo o último projeto usado nela."},
   {v:"1.8.0",d:"11/12/2026",t:"Cliente e projeto agora são criados e escolhidos dentro de cada tela — a tela Drone tem os seus projetos e a Topografia os dela (os projetos antigos aparecem nas duas). Backup guardado no próprio app: “Salvar backup no app”, mais cópias automáticas (uma por dia, ao criar cliente novo e antes de limpar/apagar/restaurar), mantendo as 20 mais recentes; cada uma pode ser restaurada ou salva em arquivo. O backup em arquivo continua sendo o que protege contra perda/formatação do celular."},
   {v:"1.7.0",d:"11/12/2026",t:"Tela inicial: escolha o cliente e o projeto e depois onde vai trabalhar — “Pontos de controle · Drone” (importar KML/KMZ dos alvos, navegar e marcar) ou “Levantamento topográfico” (pontos com cota, talhões, linhas de plantio, carreadores e DXF 3D). Cada tela mostra só o que é dela, com o botão “← Início” no topo pra voltar. O app reabre na última tela usada."},
@@ -1889,7 +1890,7 @@ function apagaOffline(){
 /* ---------- export ---------- */
 function csv(ps,proj){
   ps=ps||pontos; proj=proj||projAtivo()||{};
-  var l=["Nome;Obs;Latitude;Longitude;Altitude_m;UTM_E;UTM_N;Zona;Precisao_m;Linha;DataHora;Projeto;Cliente"];
+  var l=["Nome;Obs;Latitude;Longitude;Altitude_m;UTM_E;UTM_N;Zona;Precisao_H_m;Precisao_V_m;Linha;DataHora;Projeto;Cliente"];
   var pn=(proj.nome||"").replace(/[;\r\n]/g," "), cl=(proj.cliente||"").replace(/[;\r\n]/g," ");
   ps.forEach(function(p){
     l.push([
@@ -1898,7 +1899,8 @@ function csv(ps,proj){
       (p.alt==null?"":p.alt.toFixed(3).replace(".",",")),
       p.e.toFixed(3).replace(".",","), p.n.toFixed(3).replace(".",","),
       p.zona+p.hemi,
-      (p.acc==null?"":p.acc.toFixed(2).replace(".",",")),
+      (p.acc==null?"":p.acc.toFixed(3).replace(".",",")),
+      (p.vacc==null?"":p.vacc.toFixed(3).replace(".",",")),
       p.linha||"", p.data, pn, cl
     ].join(";"));
   });
@@ -1908,7 +1910,9 @@ function txt(ps){
   return (ps||pontos).map(function(p){
     return [p.nome,p.e.toFixed(3),p.n.toFixed(3),
       (p.alt==null?"0.000":p.alt.toFixed(3)),
-      (p.obs||"").replace(/[,\r\n]/g," ")].join(",");
+      (p.obs||"").replace(/[,\r\n]/g," "),
+      (p.acc==null?"":p.acc.toFixed(3)),
+      (p.vacc==null?"":p.vacc.toFixed(3))].join(",");
   }).join("\r\n");
 }
 function corKml(hex,alfa){ var h=hex.replace("#",""); return (alfa||"ff")+h.slice(4,6)+h.slice(2,4)+h.slice(0,2); }
