@@ -276,8 +276,10 @@ main{flex:1;min-height:0;position:relative}
    v1.10 2026-12-04 numeração BI-NN-AAMM-SEQ (nº do consultor no lugar da sigla); número antigo é convertido
    v1.11 2026-12-11 KML guia (referência tracejada em azul-claro) + Preparar para envio
    v1.12 2026-12-11 guia é só visual: sem cópia para o croqui e sem encaixe (tudo desenhado do zero)
-   v1.13 2026-12-11 ao abrir o app pergunta Continuar × Começar novo; abrir outro protocolo limpa o guia anterior */
-const APP_VERSION = 'v1.13';
+   v1.13 2026-12-11 ao abrir o app pergunta Continuar × Começar novo; abrir outro protocolo limpa o guia anterior
+   v1.14 2026-12-11 carreador/linha de plantio prolongados 10 m nas duas pontas; linha de plantio pede espaçamento entre
+                    plantas também; campos de espaçamento saíram do protocolo */
+const APP_VERSION = 'v1.14';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -329,8 +331,6 @@ const SECOES = [
     {k:'vazaoRec', l:'Vazão disponível para recalque (m³/h)', type:'number', when:['recalque','Sim']},
     {k:'tensaoRec', l:'Energia / Tensão (recalque)', opts:'tensao', when:['recalque','Sim']},
     {k:'cultura', l:'Cultura', list:CULTURAS},
-    {k:'espLinhas', l:'Espaçamento entre linhas (m)', type:'number'},
-    {k:'espPlantas', l:'Espaçamento entre plantas (m)', type:'number'},
     {k:'solo', l:'Tipo de solo', opts:'solo'},
     {k:'lamina', l:'Lâmina desejada (mm/dia)', type:'number'},
     {k:'tempo', l:'Tempo de irrigação permitido (h)', type:'number'},
@@ -757,7 +757,8 @@ async function concluir(){
   if(draft.pts.length<min){ alert(`${T.nome} precisa de pelo menos ${min} pontos.`); return; }
   const it = {id:seq++, tipo:draft.tipo, path:draft.pts.map(p=>({lat:p.lat(),lng:p.lng()}))};
   if(draft.tipo==='talhao') it.nome = 'Talhão '+(S.items.filter(i=>i.tipo==='talhao').length+1);
-  if(draft.tipo==='plantio' && espPlantio) it.esp = espPlantio;
+  if(draft.tipo==='plantio' && espPlantio){ it.esp = espPlantio; if(espPlantas) it.espP = espPlantas; }
+  if(draft.tipo==='plantio' || draft.tipo==='carreador') alongarPontas(it, 10);
   cancelarDraft();
   if(it.tipo==='ampliacao'){
     it.nome='Ampliação '+(S.items.filter(i=>i.tipo==='ampliacao').length+1);
@@ -888,28 +889,39 @@ function comprimento(tipo){
   if(!window.google?.maps?.geometry) return 0;
   return S.items.filter(i=>i.tipo===tipo).reduce((s,i)=>s+google.maps.geometry.spherical.computeLength(i.path.map(p=>new google.maps.LatLng(p))),0);
 }
-/* espaçamento entre linhas de plantio (m) — perguntado antes de desenhar, vai na descrição do KML */
-let espPlantio=null;
+/* espaçamentos da linha de plantio (m): entre linhas + entre plantas — perguntados antes de desenhar, vão no KML/PDF */
+let espPlantio=null, espPlantas=null;
 const numBR = v => { const n=parseFloat(String(v??'').replace(',','.')); return isNaN(n)||n<=0 ? null : n; };
 const fmtEsp = e => fmt(e,2).replace(/,?0+$/,'');
-const txtEsp = it => it.esp ? `Espaçamento entre linhas: ${fmtEsp(it.esp)} m` : 'Espaçamento entre linhas: não informado';
+const txtEsp = it => `Espaçamento entre linhas: ${it.esp ? fmtEsp(it.esp)+' m' : 'não informado'}\nEspaçamento entre plantas: ${it.espP ? fmtEsp(it.espP)+' m' : 'não informado'}`;
+const espCurto = it => it.esp ? fmtEsp(it.esp) + (it.espP ? ' × '+fmtEsp(it.espP) : '') + ' m' : '';
 async function pedirEspacamento(){
-  const def = espPlantio || numBR(S.form.espLinhas) || '';
-  const v = await perguntar('Linha de Plantio — espaçamento',
-    `<label style="display:block;font-size:.85rem;margin-bottom:6px">Espaçamento entre linhas (m)</label>
-     <input id="mIn" inputmode="decimal" placeholder="ex.: 3,5" value="${def?String(def).replace('.',','):''}">
-     <p class="dica" style="margin-top:8px">Esse valor vai na descrição da linha no KML para a engenharia.</p>`,
-    ()=>$('mIn').value);
+  const dl = espPlantio || numBR(S.form.espLinhas) || '', dp = espPlantas || numBR(S.form.espPlantas) || '';
+  const bv = n => n ? String(n).replace('.',',') : '';
+  const v = await perguntar('Linha de Plantio — espaçamentos',
+    `<label style="display:block;font-size:.85rem;margin-bottom:4px">Espaçamento entre linhas (m)</label>
+     <input id="mIn" inputmode="decimal" placeholder="ex.: 3,5" value="${bv(dl)}" style="margin-bottom:10px">
+     <label style="display:block;font-size:.85rem;margin-bottom:4px">Espaçamento entre plantas (m)</label>
+     <input id="mInP" inputmode="decimal" placeholder="ex.: 0,5" value="${bv(dp)}">
+     <p class="dica" style="margin-top:8px">Esses valores vão na descrição da linha no KML e no PDF para a engenharia.</p>`,
+    ()=>({l:$('mIn').value, p:$('mInP').value}));
   if(v==null) return null;
-  const n=numBR(v);
-  if(!n){ alert('Informe um espaçamento válido em metros (ex.: 3,5).'); return pedirEspacamento(); }
-  if(!numBR(S.form.espLinhas)){ S.form.espLinhas=String(n); const f=$('f_espLinhas'); if(f) f.value=n; salvar(); }
-  return n;
+  const l=numBR(v.l), pl=numBR(v.p);
+  if(!l || !pl){ alert('Informe os dois espaçamentos em metros (ex.: 3,5 entre linhas e 0,5 entre plantas).'); espPlantio=l||espPlantio; espPlantas=pl||espPlantas; return pedirEspacamento(); }
+  espPlantas=pl;
+  return l;
+}
+/* carreador e linha de plantio: ao concluir, as duas pontas são prolongadas (m) na direção do trecho final */
+function alongarPontas(it, m){
+  const P=it.path, n=P.length, sp=google.maps.geometry?.spherical; if(n<2 || !sp) return;
+  const L=q=>new google.maps.LatLng(q.lat,q.lng), ext=(a,b)=>{ const q=sp.computeOffset(L(b), m, sp.computeHeading(L(a),L(b))); return {lat:q.lat(), lng:q.lng()}; };
+  const ini=ext(P[1],P[0]), fim=ext(P[n-2],P[n-1]);
+  P[0]=ini; P[n-1]=fim;
 }
 function nomeItem(it){
   if(it.tipo==='talhao') return it.nome||'Talhão';
   if(it.tipo==='ampliacao') return it.nome||'Área de Ampliação';
-  if(it.tipo==='plantio') return it.esp ? `Linha de Plantio · ${fmtEsp(it.esp)} m` : 'Linha de Plantio';
+  if(it.tipo==='plantio') return it.esp ? `Linha de Plantio · ${espCurto(it)}` : 'Linha de Plantio';
   if(it.tipo==='obs') return `Obs ${numObs(it)}: ${it.texto}`;
   return rotuloItem(it);
 }
@@ -943,7 +955,8 @@ function renderLista(){
   if(it.tipo==='talhao') h+=`<label>Nome do talhão</label><input id="sNome" value="${esc(it.nome||'')}">`;
   (ATRIB[it.tipo]||[]).forEach(a=>{ h+= a.area ? `<label>${esc(a.l)}</label><textarea class="sAt" data-k="${a.k}" placeholder="${esc(a.ph||'')}">${esc(it[a.k]??'')}</textarea>`
       : `<label>${esc(a.l)}</label><input class="sAt" data-k="${a.k}" ${a.num?'inputmode="decimal"':''} placeholder="${esc(a.ph||'')}" value="${esc(String(it[a.k]??'').replace('.',a.num?',':'.'))}">`; });
-  if(it.tipo==='plantio') h+=`<label>Espaçamento entre linhas (m)</label><input id="sEsp" inputmode="decimal" value="${it.esp?String(it.esp).replace('.',','):''}">`;
+  if(it.tipo==='plantio') h+=`<label>Espaçamento entre linhas (m)</label><input id="sEsp" inputmode="decimal" value="${it.esp?String(it.esp).replace('.',','):''}">
+    <label>Espaçamento entre plantas (m)</label><input id="sEspP" inputmode="decimal" value="${it.espP?String(it.espP).replace('.',','):''}">`;
   if(it.tipo==='obs') h+=`<label>Texto da observação</label><textarea id="sTx">${esc(it.texto||'')}</textarea>`;
   if(T.subs) h+=`<label>Tipo</label><select id="sSub">${T.subs.map(s=>`<option${s===it.sub?' selected':''}>${esc(s)}</option>`).join('')}</select>`;
   if(PERFIL_TIPOS.includes(it.tipo)) h+=`<button class="btn perf" id="sPerf">&#128200; Perfil de elevação</button>`;
@@ -954,6 +967,7 @@ function renderLista(){
   if($('sPerf')) $('sPerf').onclick=()=>abrirPerfil(it);
   $('sDel').onclick=()=>removerItem(it.id); $('sOk').onclick=()=>selecionar(null);
   if($('sEsp')) $('sEsp').oninput=e=>{ const n=numBR(e.target.value); if(n){ it.esp=n; espPlantio=n; salvar(); const q=document.querySelector(`.it[data-id="${it.id}"] .nm`); if(q) q.textContent=nomeItem(it); } };
+  if($('sEspP')) $('sEspP').oninput=e=>{ const n=numBR(e.target.value); if(n){ it.espP=n; espPlantas=n; salvar(); const q=document.querySelector(`.it[data-id="${it.id}"] .nm`); if(q) q.textContent=nomeItem(it); } };
   document.querySelectorAll('#selBox .sAt').forEach(el=>el.oninput=()=>{ const a=ATRIB[it.tipo].find(x=>x.k===el.dataset.k);
     let v=el.value.trim(); if(a.num){ const n=parseFloat(v.replace(',','.')); v=isNaN(n)?'':n; } it[a.k]=v; salvar(); refrescarIcone(it); });
   if($('sNome')) $('sNome').oninput=e=>{ it.nome=e.target.value; salvar(); const n=document.querySelector(`.it[data-id="${it.id}"] .nm`); if(n) n.textContent=nomeItem(it); };
@@ -1318,7 +1332,7 @@ async function gerarPDF(){
       let tx = k==='bombaRec' ? `${T.nome} — ${its.map(i=>valAtrib(i,ATRIB.bombaRec[0])).join(' / ')}`
              : T.g==='pt' ? `${T.nome}${its.length>1?' ('+its.length+')':''}`
              : T.g==='poly' ? `${T.nome} — ${fmt(areaTipo(k)/10000)} ha`
-             : k==='plantio' ? `${T.nome} — esp. ${[...new Set(its.map(i=>i.esp).filter(Boolean))].map(e=>fmtEsp(e)+' m').join(' / ')||'não informado'}`
+             : k==='plantio' ? `${T.nome} — esp. ${[...new Set(its.map(espCurto).filter(Boolean))].join(' / ')||'não informado'}`
              : `${T.nome} — ${fmt(comprimento(k),0)} m`;
       doc.text(tx, lx+13, ly, {maxWidth:LW-M-lx-13}); ly+=6.2;
     }
@@ -1376,7 +1390,7 @@ function gerarKML(){
       if(T.g==='pt') geo=`<Point><coordinates>${coords(it.path)}</coordinates></Point>`;
       else if(T.g==='line') geo=`<LineString><tessellate>1</tessellate><coordinates>${coords(it.path)}</coordinates></LineString>`;
       else geo=`<Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>${coords([...it.path, it.path[0]])}</coordinates></LinearRing></outerBoundaryIs></Polygon>`;
-      const ext=`<ExtendedData><Data name="tipo"><value>${k}</value></Data>${it.sub?`<Data name="sub"><value>${x(it.sub)}</value></Data>`:''}${it.texto?`<Data name="texto"><value>${x(it.texto)}</value></Data>`:''}${it.nome?`<Data name="nome"><value>${x(it.nome)}</value></Data>`:''}${it.esp?`<Data name="espacamento_m"><value>${it.esp}</value></Data>`:''}${(ATRIB[k]||[]).map(a=>`<Data name="${a.k}"><value>${x(it[a.k]??'')}</value></Data>`).join('')}</ExtendedData>`;
+      const ext=`<ExtendedData><Data name="tipo"><value>${k}</value></Data>${it.sub?`<Data name="sub"><value>${x(it.sub)}</value></Data>`:''}${it.texto?`<Data name="texto"><value>${x(it.texto)}</value></Data>`:''}${it.nome?`<Data name="nome"><value>${x(it.nome)}</value></Data>`:''}${it.esp?`<Data name="espacamento_m"><value>${it.esp}</value></Data>`:''}${it.espP?`<Data name="espacamento_plantas_m"><value>${it.espP}</value></Data>`:''}${(ATRIB[k]||[]).map(a=>`<Data name="${a.k}"><value>${x(it[a.k]??'')}</value></Data>`).join('')}</ExtendedData>`;
       pastas+=`<Placemark><name>${x(nome)}</name><description>${x(desc)}</description><styleUrl>#s_${k}</styleUrl>${ext}${geo}</Placemark>`;
     });
     pastas+=`</Folder>`;
@@ -1647,7 +1661,8 @@ function importarKML(txt){
         if(tipo==='talhao') it.nome=dataDe(pm,'nome')||nome||'Talhão';
         if(tipo==='ampliacao') it.nome=dataDe(pm,'nome')||nome||'Área de Ampliação';
         (ATRIB[tipo]||[]).forEach(a=>{ const v=dataDe(pm,a.k); if(v!=null && v!=='') it[a.k]= a.num ? parseFloat(v) : v; });
-        if(tipo==='plantio'){ const e=numBR(dataDe(pm,'espacamento_m')) || numBR((pm.getElementsByTagName('description')[0]?.textContent||'').match(/linhas:\s*([\d.,]+)/)?.[1]); if(e) it.esp=e; }
+        if(tipo==='plantio'){ const e=numBR(dataDe(pm,'espacamento_m')) || numBR((pm.getElementsByTagName('description')[0]?.textContent||'').match(/linhas:\s*([\d.,]+)/)?.[1]); if(e) it.esp=e;
+          const ep=numBR(dataDe(pm,'espacamento_plantas_m')) || numBR((pm.getElementsByTagName('description')[0]?.textContent||'').match(/plantas:\s*([\d.,]+)/)?.[1]); if(ep) it.espP=ep; }
         if(tipo==='obs') it.texto=dataDe(pm,'texto')||pm.getElementsByTagName('description')[0]?.textContent||nome;
         if(tipo==='reserv') it.sub=dataDe(pm,'sub')||(TIPOS.reserv.subs.find(s=>nome.toLowerCase().includes(s.toLowerCase().slice(0,5)))||'Reservatório');
         novos.push(it);
