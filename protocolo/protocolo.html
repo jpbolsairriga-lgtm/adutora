@@ -116,6 +116,17 @@ main{flex:1;min-height:0;position:relative}
 .assunto{display:flex;gap:8px;align-items:stretch}
 .assunto code{flex:1;background:#f5f8fa;border:1px solid var(--borda);border-radius:8px;padding:10px;font-family:inherit;font-size:.92rem;font-weight:600;word-break:break-word}
 .chk li{list-style:none;padding:3px 0;font-size:.88rem}
+.chk .ref{color:#00838f}
+#refLista{display:flex;flex-direction:column;gap:2px;margin:0 2px}
+.refIt{display:flex;align-items:center;gap:2px;font-size:.78rem;border:1px dashed #00acc1;border-radius:6px;padding:2px 2px 2px 6px;background:#e0f7fa}
+.refIt.off{opacity:.55}
+.refIt .refNm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.refIt button{border:0;background:none;cursor:pointer;font-size:.8rem;padding:2px 3px;border-radius:4px}
+.refIt button:hover{background:#b2ebf2}
+#btnPreparar{background:#00838f;color:#fff;border-color:#00838f}
+#btnPreparar small{font-weight:400;opacity:.9}
+#btnPreparar:disabled{background:#e8f5e9;color:#2e7d32;border-color:#a5d6a7;cursor:default}
+@media(max-width:640px){#refLista{display:none}}
 .chk .ok{color:var(--ok)}.chk .no{color:var(--erro)}
 .acoes{display:flex;gap:8px;flex-wrap:wrap}
 .acoes .btn{padding:11px 16px}
@@ -156,7 +167,8 @@ main{flex:1;min-height:0;position:relative}
   <button id="btnMeus" title="Abrir um protocolo já enviado (planilha online)" style="display:none">Meus protocolos</button>
   <button id="btnNovo" title="Limpar tudo e começar um protocolo novo">Novo</button>
   <button id="btnAbrir" title="Abrir um protocolo exportado (.zip ou .kml) ou um KML de talhões">Abrir…</button>
-  <input type="file" id="fileAbrir" accept=".zip,.kml,.gz,.json,application/gzip,application/json,application/zip,application/vnd.google-earth.kml+xml" hidden>
+  <input type="file" id="fileRef" accept=".kml,.kmz,.zip,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" hidden>
+  <input type="file" id="fileAbrir" accept=".zip,.kml,.kmz,.gz,.json,application/gzip,application/json,application/zip,application/vnd.google-earth.kml+xml" hidden>
 </header>
 <nav class="tabs">
   <button data-p="paneForm" class="on">1. Protocolo</button>
@@ -210,6 +222,9 @@ main{flex:1;min-height:0;position:relative}
       </div>
       <div class="card">
         <h2>Exportar</h2>
+        <div class="acoes" style="margin-bottom:8px">
+          <button class="btn sec" id="btnPreparar" title="Remove os KMLs de referência (guia) carregados no mapa. O croqui desenhado continua.">&#10003; Pronto para envio (sem guia)</button>
+        </div>
         <div class="acoes">
           <button class="btn pri" id="expZip">&#128230; Baixar pasta compactada (PDF + KML)</button>
           <button class="btn sec" id="expPdf">Só PDF</button>
@@ -258,8 +273,9 @@ main{flex:1;min-height:0;position:relative}
    v1.8 2026-11-27  planilha online ligada (URL do App da Web)
    v1.9 2026-11-28  formato leve (coordenadas 1 cm + gzip, ~5x menor); dados de cada revisão em arquivo no Drive
                     (planilha vira só índice); botão Backup leve (.json.gz) que reabre pelo Abrir… 
-   v1.10 2026-12-04 numeração BI-NN-AAMM-SEQ (nº do consultor no lugar da sigla); número antigo é convertido */
-const APP_VERSION = 'v1.10';
+   v1.10 2026-12-04 numeração BI-NN-AAMM-SEQ (nº do consultor no lugar da sigla); número antigo é convertido
+   v1.11 2026-12-11 KML guia (referência tracejada em azul-claro, encaixe e cópia para o croqui) + Preparar para envio */
+const APP_VERSION = 'v1.11';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -575,7 +591,7 @@ window.mapaPronto = function(){
   projOv = new google.maps.OverlayView(); projOv.onAdd=()=>{}; projOv.draw=()=>{}; projOv.onRemove=()=>{}; projOv.setMap(map);
   snapMk = new google.maps.Marker({map, clickable:false, zIndex:999, visible:false,
     icon:{path:google.maps.SymbolPath.CIRCLE, scale:9, strokeColor:'#00e676', strokeWeight:3, fillColor:'#00e676', fillOpacity:.25}});
-  S.items.forEach(criarOverlay);
+  S.items.forEach(criarOverlay); (S.ref||[]).forEach(desenharRef);
   if(S.items.length && !S.view) enquadrar();
   renderLista();
 };
@@ -598,10 +614,18 @@ function montarTools(){
   const pintaE=()=>{ const on=S.encaixe!==false; bE.classList.toggle('on',on);
     bE.innerHTML=`<span class="sw">&#129522;</span><span class="tx">Encaixe: ${on?'ligado':'desligado'}</span><span class="ab">${on?'Snap on':'Snap off'}</span>`; };
   bE.onclick=()=>{ S.encaixe = S.encaixe===false; salvar(); pintaE(); bE.blur(); }; pintaE(); T.appendChild(bE);
+  const hG=document.createElement('h3'); hG.textContent='Guia (não é enviado)'; T.appendChild(hG);
+  const bG=document.createElement('button'); bG.className='tool'; bG.title='Importar um KML/KMZ só para servir de guia ao desenhar. Não vai no envio.';
+  bG.innerHTML=`<span class="sw"><span style="display:block;width:22px;height:15px;border:2.5px dashed ${COR_REF};outline:1px solid #555;background:rgba(0,229,255,.12)"></span></span><span class="tx">Importar KML guia</span><span class="ab">Guia</span>`;
+  bG.onclick=()=>{ bG.blur(); $('fileRef').click(); }; T.appendChild(bG);
+  const rl=document.createElement('div'); rl.id='refLista'; T.appendChild(rl);
+  const bP=document.createElement('button'); bP.className='tool'; bP.title='Remover o guia antes de enviar';
+  bP.innerHTML='<span class="sw">&#129529;</span><span class="tx">Preparar para envio</span><span class="ab">Limpar</span>';
+  bP.onclick=()=>{ bP.blur(); if(!(S.ref||[]).length){ aviso('Nenhum guia carregado — já está pronto para envio.'); return; } prepararEnvio(true); }; T.appendChild(bP);
   const h=document.createElement('h3'); h.textContent='Referência'; T.appendChild(h);
   const b=document.createElement('button'); b.className='tool'; b.innerHTML='<span class="sw">&#128214;</span><span class="tx">Ver nomenclatura</span>';
   b.onclick=abrirNomenclatura; T.appendChild(b);
-  marcarTool();
+  marcarTool(); renderRef();
 }
 function marcarTool(){ document.querySelectorAll('.tool[data-t]').forEach(b=>b.classList.toggle('on', (b.dataset.t||null)===(tool||null) || (!tool && b.dataset.t===''))); }
 function escolherTool(k){
@@ -680,6 +704,20 @@ function encaixar(ll, exclId, soPontos, ator){
       const qx=a.x+t*dx, qy=a.y+t*dy;
       cons({pri:2, d:Math.hypot(P.x-qx,P.y-qy), qx, qy, kind:'seg', it, i});
     }
+  }
+  // guias de referência: encaixa nos vértices/trechos (prioridade menor que os itens do croqui; não cria junção)
+  if(!best || best.pri>1){
+    const pr=projOv.getProjection(), m=SNAP_PX*2, a=pr.fromContainerPixelToLatLng(new google.maps.Point(P.x-m,P.y+m)), b=pr.fromContainerPixelToLatLng(new google.maps.Point(P.x+m,P.y-m));
+    const REFIT={id:-1, tipo:'_ref'};
+    for(const r of (S.ref||[])){ if(!r.vis) continue;
+      for(const f of refLL(r)){ const bb=f.bb; if(bb.n<a.lat()||bb.s>b.lat()||bb.e<a.lng()||bb.w>b.lng()) continue;
+        const pts=f.ll.map(pxDe), n=pts.length;
+        pts.forEach((q,i)=>cons({pri:3, d:Math.hypot(P.x-q.x,P.y-q.y), ll:f.ll[i], kind:'vtx', it:REFIT, i}));
+        if(soPontos || f.g==='pt') continue;
+        const segs = f.g==='poly' ? n : n-1;
+        for(let i=0;i<segs;i++){ const A=pts[i], B=pts[(i+1)%n], dx=B.x-A.x, dy=B.y-A.y, L2=dx*dx+dy*dy; if(!L2) continue;
+          const t=Math.max(0,Math.min(1,((P.x-A.x)*dx+(P.y-A.y)*dy)/L2)); const qx=A.x+t*dx, qy=A.y+t*dy;
+          cons({pri:4, d:Math.hypot(P.x-qx,P.y-qy), qx, qy, kind:'seg', it:REFIT, i}); } } }
   }
   if(!best) return bloq ? {ll, bloq} : {ll};
   const out = best.kind==='seg' ? projOv.getProjection().fromContainerPixelToLatLng(new google.maps.Point(best.qx,best.qy))
@@ -1155,7 +1193,9 @@ function atualizarEnvio(){
   li.push(n('adutora') ? `<li class="ok">&#10003; Adutora de projeto desenhada</li>` : `<li class="no">&#10007; Adutora de projeto não desenhada</li>`);
   if(S.form.recalque==='Sim') li.push(n('recalque') ? `<li class="ok">&#10003; Adutora de recalque desenhada</li>` : `<li class="no">&#10007; Recalque marcado como "Sim" mas não desenhado</li>`);
   li.push(`<li>&#8226; ${S.items.length} item(ns) no croqui, ${n('obs')} observação(ões)</li>`);
-  $('chk').innerHTML=li.join('');
+  const nr=(S.ref||[]).length;
+  if(nr) li.push(`<li class="ref">&#9888; ${nr} KML guia carregado no mapa — <b>não vai no envio</b>. Clique em <b>Preparar para envio</b> para removê-lo.</li>`);
+  $('chk').innerHTML=li.join(''); renderRef();
 }
 $('copiar').onclick=async()=>{ try{ await navigator.clipboard.writeText(assunto()); $('copiar').textContent='Copiado!'; setTimeout(()=>$('copiar').textContent='Copiar',1500);}catch(e){ prompt('Copie o assunto:', assunto()); } };
 
@@ -1390,7 +1430,7 @@ const hashDados = () => hashTxt(JSON.stringify(empacotar()));
 /* coloca um protocolo (vindo da planilha, de backup ou de KML) na tela */
 function carregarEstado(d, proto){
   Object.values(ov).forEach(o=>o.setMap(null)); ov={}; selId=null; if(perfAtual) fecharPerfil();
-  S={form:d.form||{}, items:d.items||[], view:null, encaixe:S.encaixe};
+  S={form:d.form||{}, items:d.items||[], view:null, encaixe:S.encaixe, ref:S.ref||[]};   // guia (referência) continua no mapa
   seq=S.items.reduce((m,i)=>Math.max(m,i.id||0),0)+1;
   S.items.forEach((i,k)=>{ if(!i.id) i.id=seq++; });
   S.proto = proto ? {...proto, hash: proto.hash || hashDados()} : null;
@@ -1515,6 +1555,10 @@ function conferir(){
 }
 async function exportar(modo){
   if(!conferir()) return;
+  if((S.ref||[]).length){
+    if(!confirm('Ainda há KML guia (referência) carregado no mapa.\n\nEle NÃO faz parte do envio. Clique OK para "Preparar para envio" (remover o guia) e continuar a exportação.')) return;
+    prepararEnvio(false);
+  }
   const st=$('status');
   if(PLANILHA_URL){
     st.textContent='Registrando o protocolo na planilha…';
@@ -1547,8 +1591,8 @@ $('expZip').onclick=()=>exportar('zip'); $('expPdf').onclick=()=>exportar('pdf')
 /* ======================= NOVO / ABRIR ======================= */
 $('btnNovo').onclick=()=>{
   if(!confirm('Começar um protocolo novo? Os dados e o croqui atuais serão apagados (exporte antes se precisar).')) return;
-  Object.values(ov).forEach(o=>o.setMap(null)); ov={}; selId=null;
-  S={form:{data:hoje(), tipoOrc:'Orçamento'}, items:[], view:S.view, encaixe:S.encaixe}; seq=1; salvar(); montarForm(); renderLista(); atualizarEnvio(); mostrarNumero();
+  Object.values(ov).forEach(o=>o.setMap(null)); ov={}; selId=null; limparReferencias();
+  S={form:{data:hoje(), tipoOrc:'Orçamento'}, items:[], view:S.view, encaixe:S.encaixe, ref:[]}; seq=1; renderRef(); salvar(); montarForm(); renderLista(); atualizarEnvio(); mostrarNumero();
 };
 $('btnAbrir').onclick=()=>$('fileAbrir').click();
 $('fileAbrir').onchange=async e=>{
@@ -1565,8 +1609,10 @@ $('fileAbrir').onchange=async e=>{
       aviso(`Backup aberto${d.proto?.numero?` — protocolo <b>${esc(d.proto.numero)}${d.proto.rev?' R'+d.proto.rev:''}</b>`:''}.`);
       return;
     }
-    if(/\.zip$/i.test(f.name)){ const z=await JSZip.loadAsync(f); const k=Object.keys(z.files).find(n=>/\.kml$/i.test(n)); if(!k) throw new Error('o .zip não tem KML'); txt=await z.files[k].async('string'); }
+    if(/\.(zip|kmz)$/i.test(f.name)){ const z=await JSZip.loadAsync(f); const k=Object.keys(z.files).find(n=>/\.kml$/i.test(n)); if(!k) throw new Error('o .zip não tem KML'); txt=await z.files[k].async('string'); }
     else txt=await f.text();
+    if(!/protocolo_bi/.test(txt) && confirm('Este KML não é um protocolo exportado por este app.\n\nOK = usar como GUIA de referência (só para desenhar por cima, não vai no envio)\nCancelar = importar como itens do croqui')){
+      await importarReferencia(new File([txt], f.name.replace(/\.zip$/i,'.kml'))); return; }
     importarKML(txt);
   }catch(err){ alert('Não foi possível abrir: '+err.message); }
 };
@@ -1626,6 +1672,109 @@ function importarKML(txt){
   document.querySelector('nav.tabs button[data-p="paneMapa"]').click();
   setTimeout(enquadrar, 300); if(map) setTimeout(enquadrar, 50);
 }
+
+
+/* ======================= KML DE REFERÊNCIA (GUIA) =======================
+   Camadas importadas só para o consultor desenhar por cima. Ficam em S.ref (separado de S.items):
+   NUNCA entram no PDF, no KML exportado, na planilha nem no backup leve. "Preparar para envio" remove tudo. */
+const COR_REF='#00E5FF';
+let refOv={}, refCache={};
+const refLL = r => refCache[r.id] || (refCache[r.id] = r.f.map(f=>{ const ll=f.p.map(a=>({lat:a[0],lng:a[1]}));
+  let s=90,n=-90,w=180,e=-180; ll.forEach(q=>{ s=Math.min(s,q.lat); n=Math.max(n,q.lat); w=Math.min(w,q.lng); e=Math.max(e,q.lng); });
+  return {g:f.g, nome:f.nome, ll, bb:{s,n,w,e}}; }));
+function lerGeometriasKML(txt){
+  const d=new DOMParser().parseFromString(txt,'application/xml');
+  if(d.getElementsByTagName('parsererror').length) throw new Error('KML inválido');
+  const coords = t => t.trim().split(/\s+/).map(x=>x.split(',').map(Number)).filter(a=>a.length>=2 && !isNaN(a[0]) && !isNaN(a[1])).map(a=>[+a[1].toFixed(7), +a[0].toFixed(7)]);
+  const feats=[];
+  for(const pm of d.getElementsByTagName('Placemark')){
+    const nome=(pm.getElementsByTagName('name')[0]?.textContent||'').trim();
+    for(const g of pm.getElementsByTagName('Polygon')){ const c=g.getElementsByTagName('outerBoundaryIs')[0]?.getElementsByTagName('coordinates')[0]; if(!c) continue;
+      const p=coords(c.textContent); if(p.length>1 && p[0][0]===p.at(-1)[0] && p[0][1]===p.at(-1)[1]) p.pop(); if(p.length>=3) feats.push({g:'poly', nome, p}); }
+    for(const g of pm.getElementsByTagName('LineString')){ const c=g.getElementsByTagName('coordinates')[0]; if(!c) continue; const p=coords(c.textContent); if(p.length>=2) feats.push({g:'line', nome, p}); }
+    for(const g of pm.getElementsByTagName('Point')){ const c=g.getElementsByTagName('coordinates')[0]; if(!c) continue; const p=coords(c.textContent); if(p.length) feats.push({g:'pt', nome, p:[p[0]]}); }
+    const tr=[...pm.getElementsByTagName('gx:coord')].map(x=>x.textContent.trim().split(/\s+/).map(Number)).filter(a=>a.length>=2&&!isNaN(a[0])).map(a=>[+a[1].toFixed(7), +a[0].toFixed(7)]);
+    if(tr.length>=2) feats.push({g:'line', nome, p:tr});
+  }
+  return feats;
+}
+async function importarReferencia(f){
+  let txt;
+  if(/\.(kmz|zip)$/i.test(f.name)){ const z=await JSZip.loadAsync(f); const k=Object.keys(z.files).find(n=>/\.kml$/i.test(n)); if(!k) throw new Error('o arquivo não tem KML dentro'); txt=await z.files[k].async('string'); }
+  else txt=await f.text();
+  const feats=lerGeometriasKML(txt);
+  if(!feats.length) throw new Error('nenhum contorno, linha ou ponto encontrado no arquivo');
+  S.ref=S.ref||[];
+  const r={id:Date.now(), nome:f.name.replace(/\.(kml|kmz|zip)$/i,'').trim()||'Referência', vis:true, f:feats};
+  S.ref.push(r); salvar(); desenharRef(r); renderRef(); atualizarEnvio();
+  document.querySelector('nav.tabs button[data-p="paneMapa"]').click();
+  setTimeout(()=>enquadrarRef(r), map?50:600);
+  aviso(`<b>Guia carregado:</b> ${esc(r.nome)} (${feats.length} elemento(s)). Ele aparece tracejado em azul-claro, serve só de referência e <b>não vai no envio</b>.`);
+}
+function enquadrarRef(r){
+  if(!map) return; const b=new google.maps.LatLngBounds();
+  refLL(r).forEach(f=>f.ll.forEach(q=>b.extend(q))); if(!b.isEmpty()) map.fitBounds(b, 40);
+}
+function desenharRef(r){
+  apagarRefOv(r.id); if(!map || !r.vis) return;
+  const L=[], tr={path:'M 0,-1 0,1', strokeOpacity:1, strokeColor:COR_REF, scale:2.5};
+  const ligar=o=>{ o.addListener('click', e=>{ if(tool){ if(e.latLng) mapaClique(e.latLng); } else copiarRef(r, o._f); });
+    o.addListener('dblclick', e=>{ if(draft){ e.stop?.(); concluir(); } }); o.addListener('mousemove', e=>moverCursor(e.latLng)); };
+  refLL(r).forEach(f=>{
+    if(f.g==='pt'){ const m=new google.maps.Marker({map, position:f.ll[0], clickable:false, zIndex:0, title:f.nome,
+        icon:{path:google.maps.SymbolPath.CIRCLE, scale:6, strokeColor:COR_REF, strokeWeight:2.5, fillColor:COR_REF, fillOpacity:.3}}); L.push(m); return; }
+    if(f.g==='poly'){ const pg=new google.maps.Polygon({map, paths:f.ll, strokeOpacity:0, fillColor:COR_REF, fillOpacity:.07, zIndex:0, clickable:false}); L.push(pg); }
+    const pl=new google.maps.Polyline({map, path:f.g==='poly'?[...f.ll, f.ll[0]]:f.ll, strokeOpacity:0, strokeWeight:8, zIndex:0, icons:[{icon:tr, offset:'0', repeat:'12px'}]});
+    pl._f=f; ligar(pl); L.push(pl);
+  });
+  refOv[r.id]=L;
+}
+function apagarRefOv(id){ (refOv[id]||[]).forEach(o=>o.setMap(null)); delete refOv[id]; }
+function limparReferencias(){ Object.keys(refOv).forEach(apagarRefOv); refCache={}; S.ref=[]; salvar(); renderRef(); atualizarEnvio(); }
+function renderRef(){
+  const el=$('refLista'); if(!el) return; const R=S.ref||[];
+  el.innerHTML = R.map(r=>`<div class="refIt${r.vis?'':' off'}" title="${esc(r.nome)}"><span class="refNm">${esc(r.nome)}</span>
+    <button data-a="zoom" data-id="${r.id}" title="Ir até o guia">&#128269;</button><button data-a="vis" data-id="${r.id}" title="${r.vis?'Ocultar':'Mostrar'}">${r.vis?'&#128065;':'&#8856;'}</button><button data-a="del" data-id="${r.id}" title="Remover este guia">&#10005;</button></div>`).join('');
+  el.querySelectorAll('button').forEach(b=>b.onclick=()=>{ const r=R.find(x=>String(x.id)===b.dataset.id); if(!r) return; b.blur();
+    if(b.dataset.a==='zoom') enquadrarRef(r);
+    if(b.dataset.a==='vis'){ r.vis=!r.vis; salvar(); desenharRef(r); renderRef(); }
+    if(b.dataset.a==='del'){ apagarRefOv(r.id); delete refCache[r.id]; S.ref=R.filter(x=>x!==r); salvar(); renderRef(); atualizarEnvio(); } });
+  const pe=$('btnPreparar'); if(pe){ pe.disabled=!R.length; pe.innerHTML = R.length ? `&#129529; Preparar para envio <small>(remover ${R.length} guia${R.length>1?'s':''})</small>` : '&#10003; Pronto para envio (sem guia)'; }
+}
+function prepararEnvio(perguntarAntes=true){
+  const R=S.ref||[]; if(!R.length) return true;
+  if(perguntarAntes && !confirm(`Preparar para envio?\n\nO(s) KML(s) de referência (${R.map(r=>r.nome).join(', ')}) será(ão) removido(s) do mapa.\nO que você desenhou no croqui continua intacto.`)) return false;
+  limparReferencias(); aviso('Guia de referência removido — protocolo pronto para envio.'); return true;
+}
+/* simplifica linhas de GPS (milhares de pontos) ao copiar do guia — tolerância em metros */
+function simplificar(ll, tol){
+  if(ll.length<3) return ll; const k=111320, c=Math.cos(ll[0].lat*Math.PI/180);
+  const P=ll.map(q=>[q.lng*k*c, q.lat*k]), keep=new Uint8Array(ll.length); keep[0]=keep[ll.length-1]=1;
+  const st=[[0,ll.length-1]];
+  while(st.length){ const [a,b]=st.pop(); let md=0, mi=-1; const [ax,ay]=P[a],[bx,by]=P[b], dx=bx-ax, dy=by-ay, L=Math.hypot(dx,dy)||1e-9;
+    for(let i=a+1;i<b;i++){ const d=Math.abs(dy*(P[i][0]-ax)-dx*(P[i][1]-ay))/L; if(d>md){ md=d; mi=i; } }
+    if(md>tol){ keep[mi]=1; st.push([a,mi],[mi,b]); } }
+  return ll.filter((q,i)=>keep[i]);
+}
+async function copiarRef(r, f){
+  if(!f) return;
+  const op = f.g==='poly' ? ['talhao','ampliacao'] : ['plantio','carreador','adutora','recalque'];
+  const nm = f.nome || r.nome;
+  const tipo = await perguntar('Guia: '+nm, `<p style="font-size:.85rem;margin:0 0 8px">Este traçado é só referência (não vai no envio). Quer <b>copiá-lo para o croqui</b> como um item padronizado?</p>
+    <select id="mIn">${op.map(k=>`<option value="${k}">${esc(TIPOS[k].nome)}</option>`).join('')}</select>`, ()=>$('mIn').value);
+  if(!tipo) return;
+  const it={id:seq++, tipo, path:simplificar(f.ll, 1.0).map(q=>({lat:q.lat, lng:q.lng}))};
+  if(tipo==='talhao'||tipo==='ampliacao') it.nome = nm || (tipo==='talhao' ? 'Talhão '+(S.items.filter(i=>i.tipo==='talhao').length+1) : 'Ampliação');
+  if(tipo==='plantio'){ const v=await pedirEspacamento(); if(v==null){ seq--; return; } it.esp=v; }
+  if(tipo==='talhao'){ const ok=await perguntar('Dados do talhão', `<label style="display:block;font-size:.82rem;margin-bottom:4px">Nome do talhão</label>
+      <input id="mNome" value="${esc(it.nome)}" style="margin-bottom:10px">${camposAtribHTML(it)}`, ()=>{ it.nome=$('mNome').value.trim()||it.nome; return lerAtribModal(it); });
+    if(!ok){ seq--; return; } }
+  S.items.push(it); criarOverlay(it); salvar(); selecionar(it.id); renderLista(); atualizarEnvio();
+  aviso(`Copiado do guia como <b>${esc(TIPOS[tipo].nome)}</b> (${it.path.length} pontos). Esse item agora faz parte do croqui e vai no envio.`);
+}
+$('fileRef').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  try{ await importarReferencia(f); }catch(err){ alert('Não foi possível importar o guia: '+err.message); } };
+$('btnPreparar').onclick=()=>{ prepararEnvio(true); };
 
 /* ======================= INÍCIO ======================= */
 carregar(); montarForm(); montarTools(); renderLista(); atualizarEnvio(); mostrarNumero(); carregarConsultores();
