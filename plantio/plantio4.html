@@ -539,7 +539,7 @@ body.apresentacao-ativa #statusBarCad{display:none;}
 <div id="titlebar">
   <img src="logo-icone-64.png" alt="Agrolinhas" onerror="this.style.display='none'">
   <div class="tb-id">
-    <h1>Agrolinhas — Sistematização de Plantio <span id="verLabel">v6.09 · Ribbon</span><span id="dotAtualizacao" title="Nova versão disponível — clique pra ver" onclick="_cliqueDotAtualizacao()"></span></h1>
+    <h1>Agrolinhas — Sistematização de Plantio <span id="verLabel">v6.10 · Ribbon</span><span id="dotAtualizacao" title="Nova versão disponível — clique pra ver" onclick="_cliqueDotAtualizacao()"></span></h1>
     <div class="tb-sub">João Paulo de Oliveira · Eng. Agrônomo</div>
   </div>
   <div id="projArqLbl"></div>
@@ -13494,7 +13494,7 @@ function _atualizarAvisoMonitorGPS() {
   } else if(marca === 'johndeere') {
     el.textContent = 'Pasta Gen4 (MasterData.xml + SpatialFiles) — testada contra um export real do AgroCAD (mesmo talhão da Trimble). Pra display GS3 2630 use a opção RCD abaixo — o Gen4 é pra CommandCenter.';
   } else if(marca === 'johndeere_gs3') {
-    el.textContent = 'Pasta GS3_2630/AgroCAD/RCD/EIC (setup.fds + Boundary/CurveTrack por talhão) — formato nativo do display GS3 2630, decifrado byte a byte a partir de um export real do AgroCAD (diferente do Gen4 Setup File, que esse display não lê).';
+    el.textContent = 'Pasta GS3_2630/AgroCAD/RCD/EIC — mesmo molde de um export real do AgroCAD que roda no display GS3 2630 (RCD Target Provider 3.0): por talhão, o contorno + um CurveTrack com TODAS as linhas de plantio. Copie a pasta GS3_2630 pra raiz do pendrive.';
   } else if(marca === 'agres') {
     el.textContent = 'Pasta Agres_<data>/GEO1_GEO1 (POLYGON.shp = talhões + perímetro, POLYLINE.shp = linhas de plantio) — testada byte a byte contra um export real do PixelPro/Agres (mesmo esquema de campos .dbf). O nome da subpasta "GEO1_GEO1" e o perímetro (buffer de 4m ao redor da união dos talhões) foram inferidos de uma única amostra real — se o seu monitor rejeitar por causa disso, avise que a gente ajusta.';
   } else if(marca === 'fendt' || marca === 'fendtone' || marca === 'hexagon' || marca === 'jacto' || marca === 'precision' || marca === 'raven' || marca === 'stara' || marca === 'topcon') {
@@ -14011,84 +14011,210 @@ function _rcdHost() {
 
 let _rcdSourceNode = null; // {uuid} compartilhado entre setup.fds e todos os .SpatialCatalog de um mesmo export
 
+// v6.10: pedido do usuário — comparou o export do app ("GS3_2630_Ueslei Nogueira_Cascão") com um
+// export de REFERÊNCIA que roda de verdade no trator ("GS3_2630", AgroCAD "RCD Target Provider"
+// 3.0.117). Duas diferenças reais:
+// (1) CurveTrack: a v4.x mandava SÓ a 1ª linha de plantio de cada talhão (2 pontos numa reta =
+//     arquivo de 124 bytes). Na referência o CurveTrack é um "pacote" com TODAS as linhas (773
+//     linhas, 19.937 pontos, 251 km): o ponto com cauda 999.9 NÃO é um marcador fixo de início de
+//     arquivo, é o separador de linha ("levanta a caneta") — vem antes de cada linha e repete o
+//     último ponto da linha anterior (o 1º é (0,0)). Pontos de cada linha a ~7 m (passo máx. 18 m).
+//     Coordenadas = deltas em grau a partir do ponto de referência (1º ponto da 1ª linha).
+// (2) setup.fds / .SpatialCatalog seguiam outra versão do AgroCAD (RCDFieldDoc 3.34, esquema 3.26).
+//     Agora usam o MESMO molde da referência (esquema 3.28, mesmo catálogo de produtos/implementos —
+//     plantio/rcd-gs3-modelo-setup.fds, com Client/Farm/Field trocados), mesma formatação (BOM,
+//     CRLF, indentação). O contorno (Boundary) de cada talhão continua indo junto (a referência não
+//     tem, mas o esquema do catálogo é o mesmo 1.11 do export com contorno do AgroCAD).
+const _RCD_GS3_NODE = '{6a6f41f7-9f44-4174-8168-0cb0ef0842d4}'; // nó do AgroCAD no molde (290 referências no catálogo)
+const _RCD_GS3_APP = 'major="3" minor="0" build="0" revision="117" nameSourceApp="RCD Target Provider" uuidSourceApp="{b050528e-f328-4dd8-9e9c-71fe8153692e}"';
+const _RCD_NS = 'xmlns:spatial="urn:schemas-johndeere-com:SpatialTypes" xmlns:bt="urn:schemas-johndeere-com:BasicTypes" xmlns:rep="urn:schemas-johndeere-com:Representation" xmlns:unit="urn:schemas-johndeere-com:UnitSystem" xmlns:rcdscbase="urn:schemas-johndeere-com:RCD:SpatialCatalog:Base" xmlns:rcdsetup="urn:schemas-johndeere-com:RCD:Setup"';
+const _rcdUuid = () => `{${crypto.randomUUID()}}`;
+
+// Densifica uma linha pra passo ≤ passoM (a referência tem pontos a ~7 m; uma reta de 2 pontos
+// também é válida geometricamente, mas segue o padrão do arquivo que roda no monitor).
+function _rcdDensificar(pts, passoM) {
+  const out = [pts[0]];
+  for(let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], d = haversineM(a, b), k = Math.max(1, Math.ceil(d / passoM));
+    for(let j = 1; j <= k; j++) out.push({ lat: a.lat + (b.lat - a.lat) * j / k, lng: a.lng + (b.lng - a.lng) * j / k });
+  }
+  return out;
+}
+// CurveTrack com VÁRIAS linhas: [marcador 999.9][pontos cauda 1.0] por linha; marcador = último
+// ponto da linha anterior ((0,0) na 1ª). Mesmo cabeçalho de 64 bytes de _gerarShapeRCD.
+function _rcdCurveTrackMultiFdShape(linhasPts) {
+  const ref = linhasPts[0][0];
+  const reg = [];
+  let ultimo = [0, 0];
+  linhasPts.forEach(linha => {
+    reg.push([ultimo[0], ultimo[1], 999.9]);
+    linha.forEach(p => reg.push([p.lng - ref.lng, p.lat - ref.lat, 1]));
+    const u = linha[linha.length - 1]; ultimo = [u.lng - ref.lng, u.lat - ref.lat];
+  });
+  const w = _BinWriter();
+  w.i32le(0); w.i32le(0); w.i32le(0); w.i32le(0);
+  w.i32le(513); w.i32le(0); w.i32le(0); w.i32le(0);
+  w.i32le(1); w.i32le(0); w.i32le(0); w.i32le(0);
+  w.i32le(1); w.i32le(0);
+  w.i32le(reg.length); w.i32le(0);
+  reg.forEach(([x, y, c]) => { w.f64le(x); w.f64le(y); w.f32le(c); });
+  return { bytes: w.build(), ref, nPontos: reg.length };
+}
+function _rcdGs3Participantes(ind, { clientErid, farmErid, fields, clientNome, farmNome, agoraLocal, prefixo }) {
+  const p = prefixo || '';
+  const L = [
+    `${ind}<${p}Participant>`,
+    `${ind}  <${p}Client lastModified="1970-01-01T00:00:00" sourceNode="${_RCD_GS3_NODE}" erid="${clientErid}" name="${_escaparXml(clientNome)}" />`,
+    `${ind}</${p}Participant>`,
+    `${ind}<${p}Farm lastModified="${agoraLocal}" sourceNode="${_RCD_GS3_NODE}" erid="${farmErid}" name="${_escaparXml(farmNome)}" clientRef="${clientErid}" />`
+  ];
+  fields.forEach(f => L.push(`${ind}<${p}Field lastModified="${agoraLocal}" sourceNode="${_RCD_GS3_NODE}" erid="${f.erid}" name="${_escaparXml(f.nome)}" farmRef="${farmErid}" />`));
+  return L.join('\r\n');
+}
+function _rcdGs3Setup(prefixoRcd, ctx) {
+  return [
+    `  <Setup>`,
+    `    <rcdsetup:FileSchemaVersion nonProductionCode="0">`,
+    `      <bt:FileSchemaContentVersion major="3" minor="28" />`,
+    `      <bt:UnitOfMeasureVersion major="1" minor="43" />`,
+    `      <bt:RepresentationSystemVersion major="4" minor="161" />`,
+    `    </rcdsetup:FileSchemaVersion>`,
+    `    <bt:Synchronization>`,
+    `      <bt:NodeVersions>`,
+    `        <bt:Node uuid="${_rcdUuid()}" lastSeen="${ctx.agoraZ}" />`,
+    `      </bt:NodeVersions>`,
+    `      <bt:EntityDeletions />`,
+    `    </bt:Synchronization>`,
+    _rcdGs3Participantes('    ', Object.assign({}, ctx, { fields: [ctx.field], prefixo: 'rcdsetup:' })),
+    `    <rcdsetup:Products />`,
+    `  </Setup>`
+  ].join('\r\n');
+}
+function _rcdGs3Catalogos(ctx) {
+  const { field, curva, boundary } = ctx;
+  const cab = (prefixoTag) => [
+    `  <${prefixoTag}FileSchemaVersion nonProductionCode="0">`,
+    `    <bt:FileSchemaContentVersion major="1" minor="${ctx._minor}" />`,
+    `    <bt:UnitOfMeasureVersion major="1" minor="43" />`,
+    `    <bt:RepresentationSystemVersion major="4" minor="161" />`,
+    `  </${prefixoTag}FileSchemaVersion>`,
+    `  <${prefixoTag}SourceApp ${_RCD_GS3_APP} uuidSourceAppNode="${_RCD_GS3_NODE}" uuidSession="${_rcdUuid()}" />`
+  ].join('\r\n');
+  const BOM = '﻿', XML = `${BOM}<?xml version="1.0" encoding="utf-8"?>\r\n`;
+
+  ctx._minor = 3;
+  const exportOnly = XML + [
+    `<rcdscfld:SpatialCatalog ${_RCD_NS} xmlns:rcdscfld="urn:schemas-johndeere-com:RCD:SpatialCatalog:Field">`,
+    cab('rcdscfld:'),
+    `  <rcdscfld:SpatialItems eridFieldRef="${field.erid}" />`,
+    `</rcdscfld:SpatialCatalog>`].join('\r\n');
+
+  const itens = [];
+  if(curva) itens.push([
+    `    <CurvedTrackLine lastModified="1970-01-01T00:00:00" sourceNode="${_RCD_GS3_NODE}" erid="${curva.erid}" spatialGeometryType="point" fileName="CurveTrack${curva.erid.replace(/[{}]/g, '')}" name="CURVA">`,
+    `      <spatial:MBR uomSource="arcdeg" uomTarget="arcdeg" north="${curva.mbr.north}" south="${curva.mbr.south}" east="${curva.mbr.east}" west="${curva.mbr.west}" />`,
+    `      <spatial:dtSignalType value="dtiSignalTypeUnknown" definedTypeRepresentation="dtSignalType" />`,
+    `      <rcdscbase:vrEastShiftComponent value="0" sourceUOM="m" variableRepresentation="vrEastShiftComponent" />`,
+    `      <rcdscbase:vrNorthShiftComponent value="0" sourceUOM="m" variableRepresentation="vrNorthShiftComponent" />`,
+    `      <rcdscbase:vrReferenceLatitude value="${curva.ref.lat}" sourceUOM="arcdeg" variableRepresentation="vrLatitude" />`,
+    `      <rcdscbase:vrReferenceLongitude value="${curva.ref.lng}" sourceUOM="arcdeg" variableRepresentation="vrLongitude" />`,
+    `    </CurvedTrackLine>`].join('\r\n'));
+  if(boundary) itens.push([
+    `    <Boundary lastModified="${ctx.agoraLocal}" sourceNode="${_RCD_GS3_NODE}" erid="${boundary.erid}" spatialGeometryType="polygon" fileName="Boundary${boundary.erid.replace(/[{}]/g, '')}">`,
+    `      <spatial:MBR uomSource="arcdeg" uomTarget="arcdeg" north="${boundary.mbr.north}" south="${boundary.mbr.south}" east="${boundary.mbr.east}" west="${boundary.mbr.west}" />`,
+    `      <spatial:dtSignalType value="dtiSignalTypeRTK" definedTypeRepresentation="dtSignalType" />`,
+    `    </Boundary>`].join('\r\n'));
+  ctx._minor = 11;
+  const importExport = XML + [
+    `<rcdscfldie:SpatialCatalog ${_RCD_NS} xmlns:rcdscfldie="urn:schemas-johndeere-com:RCD:SpatialCatalog:FieldImportExport">`,
+    cab(''),
+    _rcdGs3Setup('', ctx),
+    itens.length ? `  <SpatialItems eridFieldRef="${field.erid}">\r\n${itens.join('\r\n')}\r\n  </SpatialItems>` : `  <SpatialItems eridFieldRef="${field.erid}" />`,
+    `</rcdscfldie:SpatialCatalog>`].join('\r\n');
+
+  ctx._minor = 9;
+  const waterManagement = XML + [
+    `<rcdscfldiewm:SpatialCatalog ${_RCD_NS} xmlns:rcdscfldiewm="urn:schemas-johndeere-com:RCD:SpatialCatalog:FieldImportExportWaterManagment">`,
+    cab(''),
+    _rcdGs3Setup('', ctx),
+    `  <SpatialItems eridFieldRef="${field.erid}" />`,
+    `</rcdscfldiewm:SpatialCatalog>`].join('\r\n');
+  return { exportOnly, importExport, waterManagement };
+}
+
 async function _exportarJohnDeereGS3RCD(produtor, fazenda, fontes) {
   if(typeof JSZip === 'undefined') { setStatus('Biblioteca de compactação (JSZip) não carregou — verifique sua conexão com a internet.', 'err'); return; }
   const comTalhao = fontes.filter(f => f.polyPts && f.polyPts.length >= 3);
   if(!comTalhao.length) { setStatus('Nenhum talhão com contorno pra exportar.', 'err'); return; }
 
   setStatus('Gerando pacote RCD (GS3 2630) para o monitor John Deere…', 'info');
-  let catalogo;
+  let molde;
   try {
-    const resp = await fetch('rcd-catalogo-implementos.xml');
+    const resp = await fetch('rcd-gs3-modelo-setup.fds');
     if(!resp.ok) throw new Error('HTTP ' + resp.status);
-    catalogo = await resp.text();
+    molde = await resp.text();
+    if(molde.charCodeAt(0) === 0xFEFF) molde = molde.slice(1);
+    if(!molde.includes('<!--AGROLINHAS:PARTICIPANTES-->')) throw new Error('molde inválido');
   } catch(e) {
-    setStatus('Não consegui carregar rcd-catalogo-implementos.xml (precisa estar na mesma pasta do plantio4.html). ' + e.message, 'err');
+    setStatus('Não consegui carregar rcd-gs3-modelo-setup.fds (precisa estar na mesma pasta do plantio4.html — abra o app pelo endereço do GitHub, não como arquivo local). ' + e.message, 'err');
     return;
   }
 
-  _rcdSourceNode = `{${crypto.randomUUID()}}`;
-  const clientErid = `{${crypto.randomUUID()}}`;
-  const farmErid = `{${crypto.randomUUID()}}`;
   const agoraLocal = _isoJohnDeere(new Date(), false);
+  const agoraZ = _isoJohnDeere(new Date(), true);
+  const clientErid = _rcdUuid(), farmErid = _rcdUuid();
+  const base = { clientErid, farmErid, clientNome: produtor, farmNome: fazenda, agoraLocal, agoraZ };
 
-  let fieldsXml = '';
   const zip = new JSZip();
   const pastaEic = zip.folder('GS3_2630').folder('AgroCAD').folder('RCD').folder('EIC');
   const pastaFields = pastaEic.folder('Fields');
-  let nTalhoes = 0;
+  const fields = [];
+  let totLinhas = 0, totPontos = 0;
 
   comTalhao.forEach(f => {
-    const fieldErid = `{${crypto.randomUUID()}}`;
-    const boundaryGuid = crypto.randomUUID(), boundaryErid = `{${boundaryGuid}}`;
-    const areaM2 = (() => { try { return turf.area(turf.polygon([[...f.polyPts.map(p => [p.lng, p.lat]), [f.polyPts[0].lng, f.polyPts[0].lat]]])); } catch(e) { return 0; } })();
-    const areaHa = areaM2 / 10000;
-    const boundaryMbr = _rcdMbr(f.polyPts);
+    const field = { erid: _rcdUuid(), nome: f.nome };
+    fields.push(field);
+    const boundaryGuid = crypto.randomUUID();
+    const boundary = { erid: `{${boundaryGuid}}`, mbr: _rcdMbr(f.polyPts) };
 
-    let linhaGuia = null;
-    if(f.linhas && f.linhas.length) { try { linhaGuia = f.linhas[0].getLatLngs().flat(); } catch(e) {} }
-    const temCurva = linhaGuia && linhaGuia.length >= 2;
-    let curveGuid, curveErid, curveMbr, curveRef;
-    if(temCurva) {
-      curveGuid = crypto.randomUUID(); curveErid = `{${curveGuid}}`;
-      curveMbr = _rcdMbr(linhaGuia);
-    }
-
-    fieldsXml += `<Field lastModified="${agoraLocal}" sourceNode="${_rcdSourceNode}" erid="${fieldErid}" name="${_escaparXml(f.nome)}" farmRef="${farmErid}"><Area value="${areaHa}" sourceUOM="ha" variableRepresentation="vrReportedFieldArea" /></Field>`;
-
-    // Shard de 2 caracteres (organização de pastas, igual ao export real) — os 2 primeiros
-    // caracteres hex do erid do talhão, maiúsculos.
-    const shard = fieldErid.replace(/[{}]/g, '').slice(0, 2).toUpperCase();
-    const pastaCampo = pastaFields.folder(shard).folder(fieldErid.replace(/[{}]/g, ''));
+    // TODAS as linhas de plantio do talhão (antes: só a 1ª)
+    const linhas = [];
+    (f.linhas || []).forEach(pl => {
+      let pts = []; try { pts = pl.getLatLngs().flat(Infinity); } catch(e) {}
+      pts = pts.filter(p => p && isFinite(p.lat) && isFinite(p.lng));
+      if(pts.length >= 2) linhas.push(_rcdDensificar(pts, 7));
+    });
+    let curva = null;
+    const shard = field.erid.replace(/[{}]/g, '').slice(0, 2).toUpperCase();
+    const pastaCampo = pastaFields.folder(shard).folder(field.erid.replace(/[{}]/g, ''));
     pastaCampo.file(`Boundary${boundaryGuid}.fdData`, _rcdBoundaryFdData());
     pastaCampo.file(`Boundary${boundaryGuid}.fdShape`, _rcdBoundaryFdShape(f.polyPts));
-    if(temCurva) {
-      const { bytes, ref } = _rcdCurveTrackFdShape(linhaGuia);
-      curveRef = ref;
+    if(linhas.length) {
+      const curveGuid = crypto.randomUUID();
+      const { bytes, ref, nPontos } = _rcdCurveTrackMultiFdShape(linhas);
+      curva = { erid: `{${curveGuid}}`, mbr: _rcdMbr(linhas.flat()), ref };
       pastaCampo.file(`CurveTrack${curveGuid}.fdShape`, bytes);
+      totLinhas += linhas.length; totPontos += nPontos;
     }
-
-    const { exportOnly, importExport, waterManagement } = _rcdSpatialCatalogs({
-      clientErid, farmErid, fieldErid, clientNome: produtor, farmNome: fazenda, fieldNome: f.nome,
-      areaHa, fieldLastModified: agoraLocal, boundaryErid, boundaryMbr, curveErid, curveMbr, curveRef, temCurva,
-    });
-    pastaCampo.file('ExportOnly.SpatialCatalog', exportOnly);
-    pastaCampo.file('ImportExport.SpatialCatalog', importExport);
-    pastaCampo.file('WaterManagement.SpatialCatalog', waterManagement);
-    nTalhoes++;
+    const cats = _rcdGs3Catalogos(Object.assign({}, base, { field, curva, boundary }));
+    pastaCampo.file('ExportOnly.SpatialCatalog', cats.exportOnly);
+    pastaCampo.file('ImportExport.SpatialCatalog', cats.importExport);
+    pastaCampo.file('WaterManagement.SpatialCatalog', cats.waterManagement);
   });
 
-  const prefixo = `﻿<?xml version="1.0" encoding="utf-8"?>\r\n<SetupFile language="en-US" xmlns="urn:schemas-johndeere-com:RCD:Setup" xmlns:bt="urn:schemas-johndeere-com:BasicTypes" xmlns:spatial="urn:schemas-johndeere-com:SpatialTypes" xmlns:rep="urn:schemas-johndeere-com:Representation" xmlns:unit="urn:schemas-johndeere-com:UnitSystem" xmlns:xsi="http://www.w3.org/2001/xmlschema-instance">\r\n  <SourceApp major="3" minor="34" build="1338" revision="0" nameSourceApp="RCDFieldDoc" uuidSourceApp="{5e1c2eb0-9582-4f8b-8aa6-fa0acf2ca22f}" uuidSourceAppNode="${_rcdSourceNode}" uuidSession="{${crypto.randomUUID()}}" />\r\n  <Setup>\r\n    <FileSchemaVersion nonProductionCode="0">\r\n      <bt:FileSchemaContentVersion major="3" minor="26" />\r\n      <bt:UnitOfMeasureVersion major="1" minor="58" />\r\n      <bt:RepresentationSystemVersion major="4" minor="219" />\r\n    </FileSchemaVersion>\r\n    <bt:Synchronization>\r\n      <bt:NodeVersions>\r\n        <bt:Node uuid="${crypto.randomUUID()}" lastSeen="${_isoJohnDeere(new Date(), true)}" />\r\n      </bt:NodeVersions>\r\n      <bt:EntityDeletions />\r\n    </bt:Synchronization>\r\n    <Participant>\r\n      <Client lastModified="1970-01-01T00:00:00" sourceNode="${_rcdSourceNode}" erid="${clientErid}" name="${_escaparXml(produtor)}" />\r\n    </Participant>\r\n    <Farm lastModified="${agoraLocal}" sourceNode="${_rcdSourceNode}" erid="${farmErid}" name="${_escaparXml(fazenda)}" clientRef="${clientErid}" />\r\n    ${fieldsXml}\r\n`;
-  const sufixo = `\r\n  </Setup>\r\n</SetupFile>\r\n`;
-  const setupFds = prefixo + catalogo + sufixo;
-
+  const participantes = _rcdGs3Participantes('    ', Object.assign({}, base, { fields }));
+  const setupFds = '﻿' + molde
+    .replace('<!--AGROLINHAS:PARTICIPANTES-->', participantes.trimStart())
+    .replace('{{SESSAO}}', _rcdUuid())
+    .replace('{{AGORA_Z}}', agoraZ);
   pastaEic.file('global.ver', _rcdGlobalVer());
   pastaEic.file('host', _rcdHost());
   pastaEic.file('setup.fds', setupFds);
 
   const blob = await zip.generateAsync({ type: 'blob' });
   baixarArquivo(blob, `GS3_2630_${produtor}_${fazenda}.zip`, 'application/zip');
-  setStatus(`✓ Exportado pra John Deere GS3 2630 (RCD) — ${nTalhoes} talhão(ões). Extraia o .zip e copie a pasta "GS3_2630" pra raiz do pendrive.`, 'ok');
+  const semLinha = comTalhao.length - comTalhao.filter(f => f.linhas && f.linhas.length).length;
+  setStatus(`✓ Exportado pra John Deere GS3 2630 (RCD) — ${comTalhao.length} talhão(ões), ${totLinhas} linhas de plantio (${totPontos} pontos)${semLinha ? ` · ${semLinha} talhão(ões) sem linhas foram só com o contorno` : ''}. Extraia o .zip e copie a pasta "GS3_2630" pra raiz do pendrive.`, 'ok');
 }
 
 // ── Importar do Monitor GPS (Trator) — caminho inverso da exportação acima ──────────────────
