@@ -275,8 +275,9 @@ main{flex:1;min-height:0;position:relative}
                     (planilha vira só índice); botão Backup leve (.json.gz) que reabre pelo Abrir… 
    v1.10 2026-12-04 numeração BI-NN-AAMM-SEQ (nº do consultor no lugar da sigla); número antigo é convertido
    v1.11 2026-12-11 KML guia (referência tracejada em azul-claro) + Preparar para envio
-   v1.12 2026-12-11 guia é só visual: sem cópia para o croqui e sem encaixe (tudo desenhado do zero) */
-const APP_VERSION = 'v1.12';
+   v1.12 2026-12-11 guia é só visual: sem cópia para o croqui e sem encaixe (tudo desenhado do zero)
+   v1.13 2026-12-11 ao abrir o app pergunta Continuar × Começar novo; abrir outro protocolo limpa o guia anterior */
+const APP_VERSION = 'v1.13';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -1417,7 +1418,8 @@ const hashDados = () => hashTxt(JSON.stringify(empacotar()));
 /* coloca um protocolo (vindo da planilha, de backup ou de KML) na tela */
 function carregarEstado(d, proto){
   Object.values(ov).forEach(o=>o.setMap(null)); ov={}; selId=null; if(perfAtual) fecharPerfil();
-  S={form:d.form||{}, items:d.items||[], view:null, encaixe:S.encaixe, ref:S.ref||[]};   // guia (referência) continua no mapa
+  limparReferencias();   // abrir outro protocolo: nada do anterior fica na tela (nem o guia)
+  S={form:d.form||{}, items:d.items||[], view:null, encaixe:S.encaixe, ref:[]};
   seq=S.items.reduce((m,i)=>Math.max(m,i.id||0),0)+1;
   S.items.forEach((i,k)=>{ if(!i.id) i.id=seq++; });
   S.proto = proto ? {...proto, hash: proto.hash || hashDados()} : null;
@@ -1578,6 +1580,10 @@ $('expZip').onclick=()=>exportar('zip'); $('expPdf').onclick=()=>exportar('pdf')
 /* ======================= NOVO / ABRIR ======================= */
 $('btnNovo').onclick=()=>{
   if(!confirm('Começar um protocolo novo? Os dados e o croqui atuais serão apagados (exporte antes se precisar).')) return;
+  novoProtocolo();
+};
+function novoProtocolo(){
+  if(perfAtual) fecharPerfil(); cancelarDraft();
   Object.values(ov).forEach(o=>o.setMap(null)); ov={}; selId=null; limparReferencias();
   S={form:{data:hoje(), tipoOrc:'Orçamento'}, items:[], view:S.view, encaixe:S.encaixe, ref:[]}; seq=1; renderRef(); salvar(); montarForm(); renderLista(); atualizarEnvio(); mostrarNumero();
 };
@@ -1652,7 +1658,7 @@ function importarKML(txt){
   const substituir = form ? true : (S.items.length ? confirm(`Encontrados ${novos.length} item(ns).\n\nOK = substituir o croqui atual\nCancelar = adicionar ao croqui atual`) : true);
   S.view=null;
   if(substituir){ Object.values(ov).forEach(o=>o.setMap(null)); ov={}; S.items=[]; selId=null; }
-  if(form){ S.form=form; S.proto=proto; montarForm(); mostrarNumero(); }
+  if(form){ limparReferencias(); S.form=form; S.proto=proto; montarForm(); mostrarNumero(); }
   seq = S.items.reduce((m,i)=>Math.max(m,i.id),0)+1;
   novos.forEach(it=>{ it.id=seq++; S.items.push(it); criarOverlay(it); });
   salvar(); renderLista(); atualizarEnvio();
@@ -1737,6 +1743,18 @@ $('btnPreparar').onclick=()=>{ prepararEnvio(true); };
 
 /* ======================= INÍCIO ======================= */
 carregar(); montarForm(); montarTools(); renderLista(); atualizarEnvio(); mostrarNumero(); carregarConsultores();
+/* ao abrir o app: se ficou um protocolo na tela da última vez, pergunta se continua ou começa do zero */
+(async()=>{
+  if(!S.items.length && !S.form.nome && !(S.ref||[]).length) return;
+  const n=numeroCompleto(), reg = n && S.proto?.hash===hashDados();
+  $('mOk').textContent='Continuar este'; $('mCan').textContent='Começar novo';
+  const ok = await perguntar('Protocolo da última vez', `<p style="margin:0 0 6px;font-size:.9rem">Ficou um protocolo aberto neste aparelho:</p>
+    <p style="margin:0 0 6px;font-size:.9rem"><b>${esc(S.form.nome||'(sem nome do cliente)')}</b>${S.form.propriedade?' — '+esc(S.form.propriedade):''}<br>
+    ${S.items.length} item(ns) no croqui${(S.ref||[]).length?`, ${S.ref.length} KML guia`:''}${n?`<br>Nº ${esc(n)}${reg?' (já registrado na planilha)':''}`:''}</p>
+    <p style="margin:0;font-size:.82rem;color:#666">Começar novo limpa a tela${reg?' — este protocolo continua guardado na planilha (Meus protocolos)':' — exporte ou faça um Backup leve antes se ainda precisar dele'}.</p>`, ()=>true);
+  $('mOk').textContent='OK'; $('mCan').textContent='Cancelar';
+  if(!ok) novoProtocolo();
+})();
 window.addEventListener('beforeunload', salvar);
 </script>
 </body>
