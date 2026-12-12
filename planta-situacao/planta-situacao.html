@@ -1,0 +1,1128 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planta de Situação — pranchas a partir de KML</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --papel:#ffffff; --tinta:#0e1417; --tinta-2:#4a575e; --fio:#9aa5ab; --fio-forte:#0e1417;
+    --realce:#0f5d6b; --limite:#ffe14d; --vertice:#ff3d7f; --painel:#101a1f;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:#5c6a70;font-family:"Archivo Narrow",Arial Narrow,Arial,sans-serif;color:var(--tinta)}
+
+  .barra{position:sticky;top:0;z-index:1000;background:var(--painel);color:#e7edf0;padding:9px 14px;
+         display:flex;flex-wrap:wrap;gap:12px;align-items:center;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+  .barra .grupo{display:flex;align-items:center;gap:6px}
+  .barra label{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#8fa3ac}
+  .barra select,.barra button,.barra input[type=number]{font-family:inherit;font-size:13px;background:#1d2c33;color:#e7edf0;
+         border:1px solid #33474f;border-radius:3px;padding:5px 9px;cursor:pointer;max-width:280px}
+  .barra input[type=number]{cursor:text;width:52px}
+  .barra button:hover,.barra select:hover,.barra input[type=number]:hover{border-color:var(--realce)}
+  .barra input[type=number]:focus{outline:none;border-color:var(--realce)}
+  .barra .primario{background:var(--realce);border-color:var(--realce);color:#fff;font-weight:600}
+  .barra .abrir{background:#22343c;border-style:dashed}
+  .barra .dica{font-size:11px;color:#7d919a;max-width:260px;line-height:1.35}
+  .chk{display:flex;align-items:center;gap:5px;font-size:12px;color:#c8d5da;cursor:pointer}
+  .estado{font-size:11px;line-height:1.3;max-width:250px;color:#8fa3ac}
+  .estado.alerta{color:#ffcf5c} .estado.erro{color:#ff8a8a} .estado.ok{color:#8fe0b0}
+  input[type=file]{display:none}
+
+  .prancha{width:297mm;height:210mm;background:var(--papel);margin:16px auto;position:relative;
+           box-shadow:0 10px 30px rgba(0,0,0,.4);overflow:hidden}
+  .prancha.arrastando{outline:3mm dashed var(--realce);outline-offset:-3mm}
+  .moldura{position:absolute;left:15mm;top:7mm;right:7mm;bottom:7mm;border:.5mm solid var(--fio-forte);display:flex}
+  .area-mapa{flex:1;position:relative;border-right:.5mm solid var(--fio-forte);overflow:hidden}
+  #mapa{position:absolute;inset:0}
+  .coluna{width:68mm;flex:0 0 auto;display:flex;flex-direction:column}
+
+  .bloco{border-bottom:.25mm solid var(--fio);padding:1.8mm 3mm;flex:0 0 auto;overflow:hidden}
+  .metricas{display:grid;grid-template-columns:1fr 1fr;gap:1.1mm 3mm;margin-top:1.2mm}
+  .metrica .rot{font-size:5.6pt;letter-spacing:.1em;text-transform:uppercase;color:var(--tinta-2);line-height:1.1}
+  .metrica .val{font-family:"IBM Plex Mono",monospace;font-size:9.5pt;font-weight:600;line-height:1.1;white-space:nowrap}
+  .metrica .val small{font-family:"Archivo Narrow",sans-serif;font-size:6.5pt;font-weight:400;color:var(--tinta-2)}
+  .bloco:last-child{border-bottom:none}
+  .rotulo{font-size:6.5pt;letter-spacing:.18em;text-transform:uppercase;color:var(--tinta-2)}
+  .titulo{font-size:14pt;font-weight:700;letter-spacing:.02em;line-height:1.05;margin:.6mm 0 0}
+  .subtitulo{font-size:8.5pt;color:var(--tinta-2);margin-top:.8mm}
+
+  .quadro{display:grid;grid-template-columns:auto 1fr;gap:.5mm 3mm;font-size:8.5pt;margin-top:1mm}
+  .quadro dt{color:var(--tinta-2)}
+  .quadro dd{margin:0;font-family:"IBM Plex Mono",monospace;font-weight:500;text-align:right}
+  .nota{font-size:5.8pt;color:var(--tinta-2);margin-top:.9mm;line-height:1.25}
+
+  .tabelas{display:flex;gap:2.5mm;margin-top:1mm}
+  table.coord{width:100%;border-collapse:collapse;font-family:"IBM Plex Mono",monospace;font-size:7pt}
+  table.coord th{font-family:"Archivo Narrow",sans-serif;font-size:6.5pt;letter-spacing:.06em;text-transform:uppercase;
+                 color:var(--tinta-2);font-weight:600;border-bottom:.35mm solid var(--fio-forte);padding:.7mm .4mm;text-align:right}
+  table.coord th:first-child,table.coord td:first-child{text-align:left}
+  table.coord td{padding:.5mm .4mm;text-align:right;border-bottom:.15mm solid #e6eaec}
+  table.coord tr:last-child td{border-bottom:none}
+  table.coord td:first-child{font-weight:600;color:var(--realce)}
+
+  .rodape{display:flex;margin-top:auto;border-top:.5mm solid var(--fio-forte);align-items:stretch}
+  .norte{width:9mm;display:flex;align-items:center;justify-content:center;border-right:.25mm solid var(--fio);padding:.5mm 0}
+  .escala-box{flex:1;padding:.7mm 2.5mm;display:flex;align-items:center;gap:3mm}
+  .escala-num{line-height:1.05;white-space:nowrap}
+  .escala-num .valor{font-family:"IBM Plex Mono",monospace;font-size:9.5pt;font-weight:700}
+  .barra-grafica{margin:0;flex:0 0 auto}
+  .barra-grafica .traco{display:flex;height:1.5mm;border:.2mm solid var(--fio-forte)}
+  .barra-grafica .traco i{flex:1}
+  .barra-grafica .traco i:nth-child(odd){background:var(--fio-forte)}
+  .barra-grafica .ticks{display:flex;justify-content:space-between;font-family:"IBM Plex Mono",monospace;font-size:5.4pt;margin-top:.2mm}
+
+  .carimbo{border-top:.5mm solid var(--fio-forte);padding:1.3mm 3mm 1.5mm}
+  .carimbo .linha{display:grid;grid-template-columns:20mm 1fr;gap:0 1.5mm;font-size:7pt;padding:.15mm 0;align-items:center}
+  .carimbo .linha>span:first-child,.carimbo .linha>div:first-child{color:var(--tinta-2);font-size:5.8pt;letter-spacing:.12em;text-transform:uppercase}
+  .carimbo .linha>span:last-child{text-align:right;font-size:6.6pt;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .carimbo .campo-in{font-size:7pt;text-align:right}
+  .credito-dev{border-top:.2mm solid var(--fio);margin-top:1mm;padding-top:.8mm;display:flex;
+               justify-content:space-between;gap:2mm;font-size:5.6pt;color:var(--tinta-2);line-height:1.25}
+  .credito-dev b{font-size:6.2pt;color:var(--tinta);font-weight:600}
+  .marca-mapa{position:absolute;left:2mm;bottom:1.5mm;z-index:600;color:#fff;font-size:7.5pt;font-weight:600;
+              text-shadow:0 0 3px rgba(0,0,0,.95),0 0 6px rgba(0,0,0,.8);letter-spacing:.02em}
+  .marca-mapa .rotulinho{display:block;font-size:5.5pt;font-weight:400;letter-spacing:.16em;text-transform:uppercase;opacity:.85}
+  .vazio{position:absolute;inset:0;z-index:700;display:flex;flex-direction:column;align-items:center;justify-content:center;
+         gap:2mm;background:#22303a;color:#c3d2d9;text-align:center;padding:10mm}
+  .vazio h2{font-size:13pt;font-weight:600;margin:0;letter-spacing:.02em}
+  .vazio p{font-size:8.5pt;margin:0;max-width:110mm;line-height:1.45;color:#8fa3ac}
+  .vazio button{font-family:inherit;font-size:9pt;background:var(--realce);color:#fff;border:0;
+                border-radius:1mm;padding:2mm 5mm;cursor:pointer;margin-top:1mm}
+  @media print{ .vazio{background:#fff;color:#4a575e} .vazio button{display:none} }
+  .campo-in{border:0;border-bottom:.15mm dashed #c3ccd1;background:transparent;font-family:inherit;
+            color:var(--tinta);font-size:8.5pt;font-weight:500;padding:.2mm 0;width:100%;outline:none}
+  .campo-in:focus{background:#fff8d6;border-bottom-color:var(--realce)}
+  .campo-in::placeholder{color:#b6c0c5;font-weight:400}
+  .campo-in.titulo-in{font-size:14pt;font-weight:700;letter-spacing:.02em;margin:.6mm 0 0}
+  .linha-2{display:flex;gap:3mm;margin-top:.8mm}
+  .linha-2>div{flex:1;min-width:0}
+  .mini-rot{font-size:6pt;letter-spacing:.14em;text-transform:uppercase;color:var(--tinta-2)}
+  .clima-graf{margin-top:1mm}
+  .legenda{display:flex;gap:3mm;font-size:6pt;color:var(--tinta-2);margin-top:.4mm}
+  .legenda i{display:inline-block;width:2.5mm;height:1.2mm;margin-right:.8mm;vertical-align:middle}
+  .edit{outline:none;border-bottom:.15mm dashed #c3ccd1;min-width:18mm;display:inline-block;font-weight:500}
+  .edit:focus{background:#fff8d6;border-bottom-color:var(--realce)}
+  .edit:empty::before{content:attr(data-ph);color:#b6c0c5;font-weight:400}
+
+  .rot-vertice{font-family:"IBM Plex Mono",monospace;font-size:7pt;font-weight:600;color:#fff;
+               background:rgba(14,20,23,.78);border:.5px solid rgba(255,255,255,.55);border-radius:2px;
+               padding:0 2px;white-space:nowrap}
+  .rot-grade{font-family:"IBM Plex Mono",monospace;font-size:6pt;color:#fff;text-shadow:0 0 2px #000,0 0 4px #000;white-space:nowrap}
+  .creditos{position:absolute;right:1.5mm;bottom:1.5mm;z-index:600;font-size:6pt;color:#fff;
+            text-shadow:0 0 3px rgba(0,0,0,.9)}
+  .leaflet-container{background:#2a3338;font-family:"Archivo Narrow",sans-serif}
+  .leaflet-control-attribution{display:none}
+
+  @page{size:A4 landscape;margin:0}
+  @media print{
+    html,body{background:#fff}
+    .barra{display:none}
+    .prancha{margin:0;box-shadow:none;outline:none}
+    .leaflet-control-zoom{display:none}
+  }
+</style>
+</head>
+<body>
+
+<div class="barra">
+  <button class="abrir" id="btn-abrir">Abrir KML / KMZ / GeoJSON</button>
+  <input type="file" id="arquivo" accept=".kml,.kmz,.geojson,.json" multiple>
+  <div class="grupo">
+    <label for="poligono">Polígono</label>
+    <select id="poligono"></select>
+  </div>
+  <div class="grupo">
+    <label for="base">Imagem</label>
+    <select id="base">
+      <option value="esri">Esri World Imagery</option>
+      <option value="esri_ref">Esri Imagery + rótulos</option>
+      <option value="osm">OpenStreetMap</option>
+    </select>
+  </div>
+  <div class="grupo">
+    <label for="escala">Escala</label>
+    <select id="escala">
+      <option value="fit" selected>Ajustar ao limite</option>
+      <option value="500">1:500</option><option value="1000">1:1.000</option>
+      <option value="2000">1:2.000</option><option value="2500">1:2.500</option>
+      <option value="5000">1:5.000</option><option value="10000">1:10.000</option>
+      <option value="20000">1:20.000</option><option value="25000">1:25.000</option>
+      <option value="50000">1:50.000</option>
+    </select>
+  </div>
+  <label class="chk"><input type="checkbox" id="grade" checked> Malha UTM</label>
+  <label class="chk"><input type="checkbox" id="rotulos" checked> Vértices</label>
+  <label class="chk"><input type="checkbox" id="vizinhos" checked> Demais polígonos</label>
+  <label class="chk"><input type="checkbox" id="clima" checked> Clima</label>
+  <div class="grupo">
+    <label for="periodo">Série (anos)</label>
+    <input type="number" id="periodo" min="1" max="85" step="1" value="10">
+  </div>
+  <label class="chk"><input type="checkbox" id="operacoes"> Operações</label>
+  <button id="recarregar">Recarregar imagem</button>
+  <button id="csv">CSV vértices</button>
+  <button id="csv-talhoes">CSV talhões</button>
+  <button class="primario" id="imprimir">Imprimir / PDF</button>
+  <span class="estado" id="estado"></span>
+  <div class="dica">Arraste o arquivo para a prancha. Ao imprimir: A4 paisagem, 100%, com gráficos de plano de fundo.</div>
+</div>
+
+<div class="prancha" id="prancha">
+  <div class="moldura">
+    <div class="area-mapa">
+      <div id="mapa"></div>
+      <div class="marca-mapa" id="marca-mapa" style="display:none"></div>
+      <div class="creditos" id="creditos">Imagem: Esri, Maxar, Earthstar Geographics</div>
+      <div class="vazio" id="vazio">
+        <h2>Nenhum polígono carregado</h2>
+        <p>Abra um arquivo KML, KMZ ou GeoJSON — ou arraste-o para cá. Cada polígono do arquivo
+           vira uma prancha, com área, perímetro, coordenadas UTM e climatologia calculadas na hora.</p>
+        <button id="btn-abrir-vazio">Abrir arquivo</button>
+      </div>
+    </div>
+
+    <div class="coluna">
+      <div class="bloco">
+        <div class="rotulo">Planta de situação · propriedade</div>
+        <input class="campo-in titulo-in" id="campo-propriedade" placeholder="nome da propriedade">
+        <div class="linha-2">
+          <div><div class="mini-rot">Cliente</div>
+            <input class="campo-in" id="campo-cliente" placeholder="nome do cliente"></div>
+          <div><div class="mini-rot">Cultura</div>
+            <input class="campo-in" id="campo-cultura" list="culturas" placeholder="cultura cultivada"></div>
+        </div>
+        <div class="subtitulo" style="margin-top:1mm">Município:
+          <span class="edit" contenteditable="true" id="campo-municipio" data-ph="detectando…"></span></div>
+        <datalist id="culturas">
+          <option>Café</option><option>Cana-de-açúcar</option><option>Soja</option><option>Milho</option>
+          <option>Milho safrinha</option><option>Feijão</option><option>Citros</option><option>Amendoim</option>
+          <option>Algodão</option><option>Trigo</option><option>Sorgo</option><option>Batata</option>
+          <option>Tomate</option><option>Cenoura</option><option>Alho</option><option>Cebola</option>
+          <option>Eucalipto</option><option>Seringueira</option><option>Banana</option><option>Abacate</option>
+          <option>Manga</option><option>Uva</option><option>Pastagem</option><option>Braquiária</option>
+          <option>Pousio</option>
+        </datalist>
+      </div>
+
+      <div class="bloco">
+        <div class="rotulo">Quadro de áreas</div>
+        <div class="metricas" id="quadro"></div>
+        <div class="nota" id="nota-area"></div>
+      </div>
+
+      <div class="bloco" id="bloco-cultura-mun" style="display:none">
+        <div class="rotulo" id="rotulo-cultura-mun">Cultura no município</div>
+        <div class="metricas" id="quadro-cultura-mun"></div>
+        <div class="nota" id="nota-cultura-mun"></div>
+      </div>
+
+      <div class="bloco" id="bloco-clima">
+        <div class="rotulo" id="rotulo-clima">Climatologia</div>
+        <div class="metricas" id="quadro-clima"></div>
+        <div class="clima-graf" id="clima-graf"></div>
+        <div class="nota" id="nota-clima"></div>
+      </div>
+
+      <div class="bloco" id="bloco-operacoes" style="display:none">
+        <div class="rotulo">Operações do projeto de irrigação</div>
+        <div class="metricas" style="grid-template-columns:repeat(4,1fr);gap:1.1mm 2mm;margin-top:.6mm">
+          <div><div class="mini-rot">Vazão disp.</div>
+            <div style="display:flex;gap:.8mm;align-items:baseline">
+              <input class="campo-in" id="op-vazao" inputmode="decimal" placeholder="0" style="text-align:right">
+              <select id="op-vazao-un" style="font-family:inherit;font-size:6pt;background:transparent;color:var(--tinta-2);border:0;border-bottom:.15mm dashed #c3ccd1;flex:0 0 auto">
+                <option value="ls">L/s</option><option value="m3h">m³/h</option>
+              </select>
+            </div>
+          </div>
+          <div><div class="mini-rot">Lâmina</div>
+            <input class="campo-in" id="op-lamina" inputmode="decimal" placeholder="mm" style="text-align:right"></div>
+          <div><div class="mini-rot">Turno</div>
+            <input class="campo-in" id="op-turno" inputmode="decimal" placeholder="dias" style="text-align:right"></div>
+          <div><div class="mini-rot">Jornada</div>
+            <input class="campo-in" id="op-jornada" inputmode="decimal" placeholder="h/dia" style="text-align:right"></div>
+        </div>
+        <div class="metricas" id="quadro-operacoes" style="margin-top:1mm"></div>
+        <div class="nota" id="nota-operacoes"></div>
+      </div>
+
+      <div class="bloco" id="bloco-talhoes" style="flex:1 1 auto;min-height:0">
+        <div class="rotulo" id="rotulo-talhoes">Talhões do projeto</div>
+        <div class="tabelas" id="tabela-talhoes"></div>
+        <div class="nota" id="nota-talhoes"></div>
+      </div>
+
+      <div class="rodape">
+        <div class="norte">
+          <svg width="6.5mm" height="8.5mm" viewBox="0 0 52 68" aria-label="Norte">
+            <polygon points="26,4 36,54 26,45 16,54" fill="#0e1417"/>
+            <polygon points="26,4 26,45 16,54" fill="#0e1417" opacity=".45"/>
+            <text x="26" y="66" text-anchor="middle" font-family="Archivo Narrow, sans-serif"
+                  font-size="17" font-weight="700" fill="#0e1417">N</text>
+          </svg>
+        </div>
+        <div class="escala-box">
+          <div class="escala-num">
+            <div class="rotulo">Escala</div>
+            <div class="valor" id="escala-texto">1:—</div>
+          </div>
+          <div class="barra-grafica">
+            <div class="traco" id="barra-traco"><i></i><i></i><i></i><i></i></div>
+            <div class="ticks" id="barra-ticks"><span>0</span><span></span><span></span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="carimbo">
+        <div class="linha"><div>Consultor</div><input class="campo-in" id="campo-consultor" placeholder="nome do consultor"></div>
+        <div class="linha"><div>Resp. técnico</div><input class="campo-in" id="campo-responsavel" placeholder="nome / CREA-CFT"></div>
+        <div class="linha"><span>Datum / Projeção</span><span id="campo-crs">—</span></div>
+        <div class="linha"><span>Arquivo · data</span><span><span id="campo-fonte">—</span> · <span class="edit" contenteditable="true" id="data-hoje"></span> · <span id="num-prancha">—</span></span></div>
+        <div class="credito-dev">
+          <div><b>João Paulo de Oliveira</b><br>Eng. Agrônomo · Especialista em Irrigação</div>
+          <div style="text-align:right">(16) 99779-5055<br>Desenvolvimento da aplicação</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+/* =====================================================================
+   PLANTA DE SITUAÇÃO — geração a partir de KML/KMZ/GeoJSON
+   ===================================================================== */
+
+const MMPX = 25.4/96, K = 1000/MMPX;
+const PASSOS = [5,10,20,25,50,100,150,200,250,500,750,1000,2000,5000];
+let POLIGONOS = [], atual = -1, cacheMunicipio = {};
+
+/* =====================  geodésia  ===================== */
+const A=6378137, F=1/298.257222101, E2=F*(2-F), Ec=Math.sqrt(E2), K0=0.9996, Rq=6371007.1809;
+
+function fusoDe(lon){ return Math.floor((lon+180)/6)+1; }
+function meridianoCentral(fuso){ return (fuso*6-183)*Math.PI/180; }
+function epsgSirgas(fuso,sul){ return sul ? 31960+fuso : 31954+fuso; }
+
+function llToUtm(lat,lon,fuso,sul){
+  const p=lat*Math.PI/180, l=lon*Math.PI/180, L0=meridianoCentral(fuso), ep2=E2/(1-E2);
+  const N=A/Math.sqrt(1-E2*Math.sin(p)**2), T=Math.tan(p)**2, C=ep2*Math.cos(p)**2;
+  let dl=l-L0; while(dl>Math.PI) dl-=2*Math.PI; while(dl<-Math.PI) dl+=2*Math.PI;
+  const Aa=Math.cos(p)*dl;
+  const M=A*((1-E2/4-3*E2**2/64-5*E2**3/256)*p-(3*E2/8+3*E2**2/32+45*E2**3/1024)*Math.sin(2*p)
+        +(15*E2**2/256+45*E2**3/1024)*Math.sin(4*p)-(35*E2**3/3072)*Math.sin(6*p));
+  const x=K0*N*(Aa+(1-T+C)*Aa**3/6+(5-18*T+T*T+72*C-58*ep2)*Aa**5/120)+500000;
+  const y=K0*(M+N*Math.tan(p)*(Aa*Aa/2+(5-T+9*C+4*C*C)*Aa**4/24+(61-58*T+T*T+600*C-330*ep2)*Aa**6/720))
+        +(sul?1e7:0);
+  return [x,y];
+}
+function utmToLl(x,y,fuso,sul){
+  const ep2=E2/(1-E2), xx=x-500000, M=(y-(sul?1e7:0))/K0;
+  const mu=M/(A*(1-E2/4-3*E2**2/64-5*E2**3/256));
+  const e1=(1-Math.sqrt(1-E2))/(1+Math.sqrt(1-E2));
+  const p1=mu+(3*e1/2-27*e1**3/32)*Math.sin(2*mu)+(21*e1**2/16-55*e1**4/32)*Math.sin(4*mu)
+        +(151*e1**3/96)*Math.sin(6*mu)+(1097*e1**4/512)*Math.sin(8*mu);
+  const C1=ep2*Math.cos(p1)**2, T1=Math.tan(p1)**2;
+  const N1=A/Math.sqrt(1-E2*Math.sin(p1)**2), R1=A*(1-E2)/Math.pow(1-E2*Math.sin(p1)**2,1.5), D=xx/(N1*K0);
+  const lat=p1-(N1*Math.tan(p1)/R1)*(D*D/2-(5+3*T1+10*C1-4*C1*C1-9*ep2)*D**4/24
+            +(61+90*T1+298*C1+45*T1*T1-252*ep2-3*C1*C1)*D**6/720);
+  const lon=meridianoCentral(fuso)+(D-(1+2*T1+C1)*D**3/6+(5-2*C1+28*T1-3*C1*C1+8*ep2+24*T1*T1)*D**5/120)/Math.cos(p1);
+  return [lat*180/Math.PI, lon*180/Math.PI];
+}
+function latAutalica(p){
+  const s=Math.sin(p);
+  const q=(1-E2)*( s/(1-E2*s*s) - (1/(2*Ec))*Math.log((1-Ec*s)/(1+Ec*s)) );
+  const qp=(1-E2)*( 1/(1-E2) - (1/(2*Ec))*Math.log((1-Ec)/(1+Ec)) );
+  return Math.asin(Math.max(-1,Math.min(1,q/qp)));
+}
+function areaElipsoidal(anel){
+  let t=0;
+  for(let i=0;i<anel.length;i++){
+    const j=(i+1)%anel.length;
+    const l1=anel[i][1]*Math.PI/180, l2=anel[j][1]*Math.PI/180;
+    const b1=latAutalica(anel[i][0]*Math.PI/180), b2=latAutalica(anel[j][0]*Math.PI/180);
+    t += (l2-l1)*(2+Math.sin(b1)+Math.sin(b2));
+  }
+  return Math.abs(t*Rq*Rq/2);
+}
+function grausMinSeg(v,eixo){
+  const sinal = v<0 ? (eixo==='lat'?'S':'O') : (eixo==='lat'?'N':'L');
+  v=Math.abs(v); const g=Math.floor(v), m=Math.floor((v-g)*60), sg=(((v-g)*60-m)*60).toFixed(1);
+  return `${g}°${String(m).padStart(2,'0')}'${sg.padStart(4,'0')}"${sinal}`;
+}
+function azimuteTexto(rad){
+  let a=(rad*180/Math.PI+360)%360;
+  const g=Math.floor(a), m=Math.floor((a-g)*60); let s=Math.round(((a-g)*60-m)*60);
+  let mm=m, gg=g; if(s===60){s=0;mm++;} if(mm===60){mm=0;gg++;}
+  return `${gg}°${String(mm).padStart(2,'0')}'${String(s).padStart(2,'0')}"`;
+}
+const nf = (v,d=2)=>v.toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});
+
+/* =====================  leitura de arquivos  ===================== */
+function coordsDeTexto(txt){
+  return txt.trim().split(/\s+/).map(par=>{
+    const [lon,lat] = par.split(',').map(Number);
+    return (isFinite(lat)&&isFinite(lon)) ? [lat,lon] : null;
+  }).filter(Boolean);
+}
+function normalizaAnel(anel){
+  if(anel.length>1){
+    const a=anel[0], b=anel[anel.length-1];
+    if(Math.abs(a[0]-b[0])<1e-12 && Math.abs(a[1]-b[1])<1e-12) anel=anel.slice(0,-1);
+  }
+  if(anel.length<3) return null;
+  // sentido horário (área com sinal em lon/lat)
+  let s=0;
+  for(let i=0;i<anel.length;i++){ const j=(i+1)%anel.length;
+    s += (anel[j][1]-anel[i][1])*(anel[j][0]+anel[i][0]); }
+  return s<0 ? anel.slice().reverse() : anel;
+}
+function nomeDe(el){
+  const n = el.getElementsByTagName('name')[0] || el.getElementsByTagName('n')[0];
+  return n ? n.textContent.trim() : '';
+}
+function parseKML(texto, arquivo){
+  const doc = new DOMParser().parseFromString(texto,'application/xml');
+  if(doc.getElementsByTagName('parsererror').length) throw new Error('KML inválido');
+  const saida=[], marcas=[...doc.getElementsByTagName('Placemark')];
+  const alvos = marcas.length ? marcas : [doc.documentElement];
+  alvos.forEach((pm,iP)=>{
+    const base = nomeDe(pm) || `Polígono ${iP+1}`;
+    let poligonos=[...pm.getElementsByTagName('Polygon')];
+    if(!poligonos.length){
+      [...pm.getElementsByTagName('LineString')].forEach(ls=>{
+        const c=ls.getElementsByTagName('coordinates')[0];
+        if(!c) return;
+        const anel=normalizaAnel(coordsDeTexto(c.textContent));
+        if(anel) saida.push({arquivo,nome:base,anel,ilhas:0});
+      });
+      return;
+    }
+    poligonos.forEach((pg,i)=>{
+      const ob = pg.getElementsByTagName('outerBoundaryIs')[0] || pg;
+      const c  = ob.getElementsByTagName('coordinates')[0];
+      if(!c) return;
+      const anel = normalizaAnel(coordsDeTexto(c.textContent));
+      const ilhas = pg.getElementsByTagName('innerBoundaryIs').length;
+      if(anel) saida.push({arquivo, nome: poligonos.length>1 ? `${base} (${i+1})` : base, anel, ilhas});
+    });
+  });
+  return saida;
+}
+function parseGeoJSON(texto, arquivo){
+  const j = JSON.parse(texto), saida=[];
+  const feicoes = j.type==='FeatureCollection' ? j.features : [j.type==='Feature'? j : {geometry:j,properties:{}}];
+  feicoes.forEach((f,iF)=>{
+    const g=f.geometry; if(!g) return;
+    const p=f.properties||{};
+    const base = p.nome||p.name||p.NOME||p.denominacao||`Feição ${iF+1}`;
+    const listas = g.type==='Polygon' ? [g.coordinates] : g.type==='MultiPolygon' ? g.coordinates : [];
+    listas.forEach((poli,i)=>{
+      const anel = normalizaAnel(poli[0].map(c=>[c[1],c[0]]));
+      if(anel) saida.push({arquivo, nome: listas.length>1?`${base} (${i+1})`:base, anel});
+    });
+  });
+  return saida;
+}
+async function leArquivo(file){
+  const nome = file.name, ext = nome.toLowerCase().split('.').pop();
+  if(ext==='kmz'){
+    if(!window.JSZip) throw new Error('KMZ precisa da biblioteca JSZip (sem internet no momento) — descompacte e use o .kml');
+    const zip = await JSZip.loadAsync(await file.arrayBuffer());
+    const alvo = Object.keys(zip.files).find(n=>n.toLowerCase().endsWith('.kml'));
+    if(!alvo) throw new Error('Nenhum .kml dentro do .kmz');
+    return parseKML(await zip.files[alvo].async('string'), nome);
+  }
+  const texto = await file.text();
+  if(ext==='kml') return parseKML(texto, nome);
+  return parseGeoJSON(texto, nome);
+}
+/* =====================  mapa  ===================== */
+const mapa = L.map('mapa',{zoomSnap:0,zoomDelta:.25,wheelPxPerZoomLevel:180,attributionControl:false});
+mapa.setView([-15,-50], 5);
+
+const SERVIDORES = [
+  {nome:'Esri World Imagery',
+   url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+   credito:'Imagem: Esri, Maxar, Earthstar Geographics'},
+  {nome:'Esri (servidor alternativo)',
+   url:'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+   credito:'Imagem: Esri, Maxar, Earthstar Geographics'},
+  {nome:'Esri Clarity',
+   url:'https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+   credito:'Imagem: Esri Clarity, Maxar'}
+];
+let iServidor=0, satelite=null, tilesOk=false, erros=0;
+const refEsri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:22});
+const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxNativeZoom:19,maxZoom:22});
+
+function avisa(msg,tipo){ const el=document.getElementById('estado'); el.textContent=msg||''; el.className='estado '+(tipo||''); }
+function montaSatelite(i){
+  if(satelite) mapa.removeLayer(satelite);
+  iServidor=i; erros=0; tilesOk=false;
+  const s=SERVIDORES[i];
+  satelite=L.tileLayer(s.url,{maxNativeZoom:19,maxZoom:22});
+  satelite.on('tileload',()=>{ tilesOk=true; erros=0; });
+  satelite.on('tileerror',()=>{
+    if(tilesOk) return;
+    if(++erros>4){
+      if(i+1<SERVIDORES.length){ avisa('Sem resposta de '+s.nome+' — tentando '+SERVIDORES[i+1].nome+'…','alerta'); montaSatelite(i+1); }
+      else avisa('Nenhum servidor de imagem respondeu. Verifique internet, proxy ou firewall.','erro');
+    }
+  });
+  satelite.addTo(mapa);
+  document.getElementById('creditos').textContent=s.credito;
+}
+montaSatelite(0);
+setTimeout(()=>{ if(!tilesOk && iServidor===0 && document.getElementById('base').value!=='osm') montaSatelite(1); },7000);
+
+const camadaOutros   = L.layerGroup().addTo(mapa);
+const camadaLimite   = L.layerGroup().addTo(mapa);
+const camadaVertices = L.layerGroup().addTo(mapa);
+const camadaGrade    = L.layerGroup().addTo(mapa);
+
+/* =====================  escala  ===================== */
+function denominador(){
+  const res=156543.03392*Math.cos(mapa.getCenter().lat*Math.PI/180)/Math.pow(2,mapa.getZoom());
+  return res*K;
+}
+function zoomParaEscala(den,lat){
+  return Math.log2(156543.03392*Math.cos(lat*Math.PI/180)/(den/K));
+}
+function atualizaEscala(){
+  if(atual<0){ document.getElementById('escala-texto').textContent='1:—'; return; }
+  const den=denominador();
+  document.getElementById('escala-texto').textContent='1:'+Math.round(den).toLocaleString('pt-BR');
+  let melhor=PASSOS[0],dif=Infinity;
+  PASSOS.forEach(m=>{ const mm=m*1000/den, d=Math.abs(mm-34); if(d<dif&&mm<42){dif=d;melhor=m;} });
+  const mm=melhor*1000/den, larg=mm.toFixed(2)+'mm';
+  document.getElementById('barra-traco').style.width=larg;
+  const t=document.getElementById('barra-ticks');
+  t.style.width=larg;
+  t.innerHTML=`<span>0</span><span>${nf(melhor/2,0)}</span><span>${nf(melhor,0)} m</span>`;
+}
+function passoMalha(den){
+  const alvo=40*den/1000;
+  return PASSOS.reduce((a,b)=>Math.abs(b-alvo)<Math.abs(a-alvo)?b:a);
+}
+function desenhaMalha(){
+  camadaGrade.clearLayers();
+  if(!document.getElementById('grade').checked || atual<0) return;
+  const P=POLIGONOS[atual], b=mapa.getBounds(), passo=passoMalha(denominador());
+  const cs=[llToUtm(b.getSouth(),b.getWest(),P.fuso,P.sul), llToUtm(b.getNorth(),b.getEast(),P.fuso,P.sul),
+            llToUtm(b.getNorth(),b.getWest(),P.fuso,P.sul), llToUtm(b.getSouth(),b.getEast(),P.fuso,P.sul)];
+  const eMin=Math.min(...cs.map(c=>c[0])), eMax=Math.max(...cs.map(c=>c[0]));
+  const nMin=Math.min(...cs.map(c=>c[1])), nMax=Math.max(...cs.map(c=>c[1]));
+  if((eMax-eMin)/passo>80 || (nMax-nMin)/passo>80) return;
+  const est={color:'#ffffff',weight:.6,opacity:.42,interactive:false,dashArray:'4 5'};
+  for(let e=Math.ceil(eMin/passo)*passo;e<=eMax;e+=passo){
+    const pts=[]; for(let i=0;i<=8;i++) pts.push(utmToLl(e,nMin+(nMax-nMin)*i/8,P.fuso,P.sul));
+    L.polyline(pts,est).addTo(camadaGrade);
+    L.marker(utmToLl(e,nMin+(nMax-nMin)*0.035,P.fuso,P.sul),{interactive:false,icon:L.divIcon({className:'',
+      html:`<div class="rot-grade">${nf(e,0)} E</div>`,iconSize:[0,0],iconAnchor:[-3,6]})}).addTo(camadaGrade);
+  }
+  for(let n=Math.ceil(nMin/passo)*passo;n<=nMax;n+=passo){
+    const pts=[]; for(let i=0;i<=8;i++) pts.push(utmToLl(eMin+(eMax-eMin)*i/8,n,P.fuso,P.sul));
+    L.polyline(pts,est).addTo(camadaGrade);
+    L.marker(utmToLl(eMin+(eMax-eMin)*0.03,n,P.fuso,P.sul),{interactive:false,icon:L.divIcon({className:'',
+      html:`<div class="rot-grade">${nf(n,0)} N</div>`,iconSize:[0,0],iconAnchor:[-3,10]})}).addTo(camadaGrade);
+  }
+}
+
+/* =====================  cor por talhão  ===================== */
+const PALETA_TALHOES=['#ffe14d','#4fc3f7','#ff8a65','#aed581','#ba68c8','#4dd0e1',
+  '#ffb74d','#81c784','#f06292','#9575cd','#a1887f','#7986cb'];
+function corTalhao(i){ return PALETA_TALHOES[i % PALETA_TALHOES.length]; }
+
+/* =====================  cálculo por polígono  ===================== */
+function calcula(P){
+  const c = P.anel.reduce((a,p)=>[a[0]+p[0]/P.anel.length,a[1]+p[1]/P.anel.length],[0,0]);
+  P.centro = L.latLng(c[0],c[1]);
+  P.sul = c[0] < 0;
+  P.fuso = fusoDe(c[1]);
+  P.fusosTocados = [...new Set(P.anel.map(p=>fusoDe(p[1])))];
+  P.epsg = epsgSirgas(P.fuso,P.sul);
+  P.utm = P.anel.map(p=>llToUtm(p[0],p[1],P.fuso,P.sul));
+
+  let s=0, per=0; P.lados=[];
+  for(let i=0;i<P.utm.length;i++){
+    const j=(i+1)%P.utm.length;
+    s += P.utm[i][0]*P.utm[j][1] - P.utm[j][0]*P.utm[i][1];
+    const dx=P.utm[j][0]-P.utm[i][0], dy=P.utm[j][1]-P.utm[i][1];
+    const d=Math.hypot(dx,dy); per+=d;
+    P.lados.push({de:i,para:j,dist:d,az:azimuteTexto(Math.atan2(dx,dy))});
+  }
+  P.areaUTM=Math.abs(s)/2;
+  P.perimetro=per;
+  P.areaElip=areaElipsoidal(P.anel);
+  P.bounds=L.latLngBounds(P.anel);
+  return P;
+}
+
+/* =====================  painel lateral  ===================== */
+function preencheQuadro(P){
+  const metrica=(rot,val,un)=>`<div class="metrica"><div class="rot">${rot}</div>
+      <div class="val">${val}${un?` <small>${un}</small>`:''}</div></div>`;
+  document.getElementById('quadro').innerHTML =
+      metrica('Área',nf(P.areaUTM/10000,4),'ha')
+    + metrica('Área',nf(P.areaUTM,0),'m²')
+    + metrica('Alqueire paulista',nf(P.areaUTM/24200,3),'alq')
+    + metrica('Perímetro',nf(P.perimetro,1),'m');
+  const dif=P.areaUTM-P.areaElip;
+  document.getElementById('nota-area').textContent =
+    `${P.anel.length} vértices · centroide ${grausMinSeg(P.centro.lat,'lat')} ${grausMinSeg(P.centro.lng,'lon')}. `
+    + `Área e perímetro analíticos no plano UTM; área elipsoidal `
+    + `${nf(P.areaElip/10000,4)} ha (${dif>=0?'+':'−'}${nf(Math.abs(dif),0)} m², ${nf(100*Math.abs(dif)/P.areaElip,3)}%).`
+    + (P.ilhas ? ` Atenção: ${P.ilhas} ilha(s) declarada(s) no KML não descontada(s).` : '');
+}
+function preencheTalhoes(){
+  const n=POLIGONOS.length, LIM_LINHAS=80;
+  const mostra=Math.min(n,LIM_LINHAS), duas = mostra>16;
+  const fs=Math.max(4.7, Math.min(8, 8-(mostra/(duas?2:1)-12)*0.15)).toFixed(2)+'pt';
+  const totalHa = POLIGONOS.reduce((s,P)=>s+P.areaUTM,0)/10000;
+  document.getElementById('rotulo-talhoes').textContent =
+    `Talhões do projeto (${n}) — SIRGAS 2000 / UTM ${POLIGONOS[atual].fuso}${POLIGONOS[atual].sul?'S':'N'}`;
+  const linha=i=>{
+    const P=POLIGONOS[i], destaque = i===atual ? ' style="background:rgba(15,93,107,.09)"' : '';
+    const nomeCol = P.nome + (i===atual ? ' <b>(nesta prancha)</b>' : '');
+    const bola = `<span style="display:inline-block;width:2.3mm;height:2.3mm;border-radius:50%;` +
+      `background:${corTalhao(i)};border:.2mm solid var(--fio-forte);margin-right:1.1mm;vertical-align:middle"></span>`;
+    return `<tr${destaque}><td>${bola}${i+1}</td><td style="text-align:left">${nomeCol}</td><td>${nf(P.areaUTM/10000,2)}</td></tr>`;
+  };
+  const cabecalho = '<tr><th>Nº</th><th style="text-align:left">Talhão</th><th>Área (ha)</th></tr>';
+  const rodapeTot = idxUlt => idxUlt ? `<tfoot><tr style="font-weight:700;border-top:.35mm solid var(--fio-forte)">
+      <td></td><td style="text-align:left">Total (${n})</td><td>${nf(totalHa,2)}</td></tr></tfoot>` : '';
+  const tabela = (idx,comTotal) => `<table class="coord" style="font-size:${fs}"><thead>${cabecalho}</thead><tbody>`
+                      + idx.map(linha).join('') + '</tbody>' + rodapeTot(comTotal) + '</table>';
+  const idx=[...Array(mostra).keys()];
+  document.getElementById('tabela-talhoes').innerHTML = duas
+    ? tabela(idx.slice(0,Math.ceil(mostra/2)),false) + tabela(idx.slice(Math.ceil(mostra/2)),true)
+    : tabela(idx,true);
+  const notas=[];
+  if(n>LIM_LINHAS) notas.push(`Exibidos ${LIM_LINHAS} de ${n} talhões — lista completa no CSV de talhões.`);
+  notas.push('O talhão desta prancha aparece destacado na tabela. Áreas em projeção UTM SIRGAS 2000.');
+  document.getElementById('nota-talhoes').textContent=notas.join(' ');
+  requestAnimationFrame(ajustaTabela);
+}
+function ajustaTabela(){
+  const bloco=document.getElementById('bloco-talhoes');
+  const tabs=[...bloco.querySelectorAll('table')];
+  if(!tabs.length) return;
+  let fs=parseFloat(getComputedStyle(tabs[0]).fontSize), n=0;
+  while(bloco.scrollHeight>bloco.clientHeight+1 && fs>4.2 && n<30){
+    fs*=0.95; tabs.forEach(t=>t.style.fontSize=fs.toFixed(2)+'px'); n++;
+  }
+  const cortou = bloco.scrollHeight>bloco.clientHeight+1;
+  const nota=document.getElementById('nota-talhoes');
+  const aviso='Espaço insuficiente: nem todos os talhões couberam — use o CSV de talhões ou desligue os blocos de clima/operações.';
+  if(cortou && !nota.textContent.includes('Espaço insuficiente'))
+    nota.textContent=(nota.textContent+' '+aviso).trim();
+}
+/* =====================  operações do projeto de irrigação  ===================== */
+function recalculaOperacoes(){
+  const bloco=document.getElementById('bloco-operacoes'), ligado=document.getElementById('operacoes').checked;
+  bloco.style.display = ligado ? '' : 'none';
+  if(atual<0) return;
+  if(!ligado){ preencheTalhoes(); return; }
+  const areaTotalHa = POLIGONOS.reduce((s,P)=>s+P.areaUTM,0)/10000;
+  const num=id=>parseFloat(document.getElementById(id).value.replace(',','.'));
+  const vazaoIn=num('op-vazao'), un=document.getElementById('op-vazao-un').value;
+  const laminaIn=num('op-lamina'), turnoIn=num('op-turno'), jornadaIn=num('op-jornada');
+  const q=document.getElementById('quadro-operacoes'), n=document.getElementById('nota-operacoes');
+  const metrica=(rot,val,un)=>`<div class="metrica"><div class="rot">${rot}</div>
+      <div class="val">${val}${un?` <small>${un}</small>`:''}</div></div>`;
+  if(![vazaoIn,laminaIn,turnoIn,jornadaIn].every(v=>isFinite(v)&&v>0)){
+    q.innerHTML='';
+    n.textContent = 'Informe vazão disponível, lâmina bruta por rega, turno de rega e jornada diária para calcular o nº de operações.';
+    requestAnimationFrame(ajustaTabela);
+    return;
+  }
+  const vazaoDisp = un==='m3h' ? vazaoIn/3.6 : vazaoIn;                  // L/s
+  const volumeNecessario = areaTotalHa*10*laminaIn;                     // m³ (1mm em 1ha = 10m³)
+  const tempoDisp_h = turnoIn*jornadaIn;                                // h
+  const vazaoNecessaria = volumeNecessario*1000/(tempoDisp_h*3600);     // L/s
+  const nOperacoes = Math.max(1, Math.ceil(vazaoNecessaria/vazaoDisp));
+  const areaPorOp = areaTotalHa/nOperacoes, tempoPorOp = tempoDisp_h/nOperacoes, vazaoPorOp = vazaoNecessaria/nOperacoes;
+  q.innerHTML =
+      metrica('Vazão necessária',nf(vazaoNecessaria,2),'L/s')
+    + metrica('Número de operações',String(nOperacoes),'')
+    + metrica('Área por operação',nf(areaPorOp,2),'ha')
+    + metrica('Tempo por operação',nf(tempoPorOp,1),'h');
+  n.textContent = `${nf(vazaoDisp,2)} L/s disp. · turno de ${nf(turnoIn,0)}d · jornada ${nf(jornadaIn,1)}h/dia → `
+    + `${nOperacoes} operação(ões) p/ aplicar ${nf(laminaIn,1)} mm em toda a área (vazão/operação ${nf(vazaoPorOp,2)} L/s).`;
+  requestAnimationFrame(ajustaTabela);
+}
+function desenhaPoligonos(){
+  camadaOutros.clearLayers(); camadaLimite.clearLayers(); camadaVertices.clearLayers();
+  const mostraOutros=document.getElementById('vizinhos').checked;
+  POLIGONOS.forEach((P,i)=>{
+    if(i===atual || !mostraOutros) return;
+    const cor=corTalhao(i);
+    L.polygon(P.anel,{color:cor,weight:1.5,opacity:.9,fillColor:cor,fillOpacity:.26})
+     .on('click',()=>selecionaPoligono(i))
+     .bindTooltip(`${i+1}. ${P.nome} — ${nf(P.areaUTM/10000,2)} ha`,{sticky:true}).addTo(camadaOutros);
+  });
+  const P=POLIGONOS[atual], corAtual=corTalhao(atual);
+  L.polygon(P.anel,{color:'#101417',weight:6,fill:false,opacity:.5,interactive:false}).addTo(camadaLimite);
+  L.polygon(P.anel,{color:corAtual,weight:2.6,fillColor:corAtual,fillOpacity:.3,interactive:false}).addTo(camadaLimite);
+  if(document.getElementById('rotulos').checked){
+    const comRotulo = P.anel.length<=40;
+    P.anel.forEach((p,i)=>{
+      L.circleMarker(p,{radius:3.2,color:'#101417',weight:1.2,fillColor:'#ff3d7f',fillOpacity:1,interactive:false}).addTo(camadaVertices);
+      if(comRotulo) L.marker(p,{interactive:false,icon:L.divIcon({className:'',
+        html:`<div class="rot-vertice">P${i+1}</div>`,iconSize:[0,0],iconAnchor:[-6,14]})}).addTo(camadaVertices);
+    });
+  }
+}
+/* =====================  município  ===================== */
+const UF_NOME={'Acre':'AC','Alagoas':'AL','Amapá':'AP','Amazonas':'AM','Bahia':'BA','Ceará':'CE',
+ 'Distrito Federal':'DF','Espírito Santo':'ES','Goiás':'GO','Maranhão':'MA','Mato Grosso':'MT',
+ 'Mato Grosso do Sul':'MS','Minas Gerais':'MG','Pará':'PA','Paraíba':'PB','Paraná':'PR','Pernambuco':'PE',
+ 'Piauí':'PI','Rio de Janeiro':'RJ','Rio Grande do Norte':'RN','Rio Grande do Sul':'RS','Rondônia':'RO',
+ 'Roraima':'RR','Santa Catarina':'SC','São Paulo':'SP','Sergipe':'SE','Tocantins':'TO'};
+async function viaNominatim(c){
+  const u=`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${c.lat}&lon=${c.lng}&zoom=10&addressdetails=1&accept-language=pt-BR`;
+  const j=await (await fetch(u,{headers:{'Accept':'application/json'}})).json();
+  const a=j.address||{};
+  const mun=a.city||a.town||a.municipality||a.village||a.county;
+  const uf=(a['ISO3166-2-lvl4']||'').split('-')[1]||UF_NOME[a.state]||'';
+  return mun?{mun,uf,fonte:'OpenStreetMap'}:null;
+}
+async function viaBigDataCloud(c){
+  const u=`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${c.lat}&longitude=${c.lng}&localityLanguage=pt`;
+  const j=await (await fetch(u)).json();
+  const mun=j.city||j.locality;
+  const uf=(j.principalSubdivisionCode||'').split('-')[1]||UF_NOME[j.principalSubdivision]||'';
+  return mun?{mun,uf,fonte:'BigDataCloud'}:null;
+}
+async function detectaMunicipio(i){
+  const campo=document.getElementById('campo-municipio'), P=POLIGONOS[i];
+  if(cacheMunicipio[i]){
+    const r=cacheMunicipio[i]; campo.textContent=r.uf?`${r.mun} / ${r.uf}`:r.mun;
+    P.municipioInfo={mun:r.mun,uf:r.uf}; atualizaCulturaMunicipio();
+    return;
+  }
+  campo.textContent=''; campo.dataset.ph='detectando…';
+  for(const consulta of [viaNominatim, viaBigDataCloud]){
+    try{
+      const r=await consulta(P.centro);
+      if(r){
+        if(atual!==i) return;                       // usuário já trocou de polígono
+        cacheMunicipio[i]=r;
+        campo.textContent=r.uf?`${r.mun} / ${r.uf}`:r.mun;
+        campo.title='Preenchido automaticamente ('+r.fonte+') — confira antes de emitir';
+        P.municipioInfo={mun:r.mun,uf:r.uf}; atualizaCulturaMunicipio();
+        return;
+      }
+    }catch(e){}
+  }
+  campo.dataset.ph='município / UF';
+}
+
+/* =====================  cultura no município (IBGE/SIDRA — PAM)  ===================== */
+// tabela 1612 = lavouras temporárias (classif. 81) · tabela 1613 = permanentes (classif. 82)
+// variável 109 = área plantada (temporárias) · variável 2313 = área destinada à colheita (permanentes)
+const CULTURA_IBGE = {
+  'café':           {tabela:1613, classif:82, categoria:2723, variavel:2313},
+  'cana-de-açúcar': {tabela:1612, classif:81, categoria:2696, variavel:109},
+  'soja':           {tabela:1612, classif:81, categoria:2713, variavel:109},
+  'milho':          {tabela:1612, classif:81, categoria:2711, variavel:109},
+  'milho safrinha': {tabela:1612, classif:81, categoria:2711, variavel:109,
+                      nota:'PAM não separa 1ª/2ª safra por município — total anual de milho.'},
+  'feijão':         {tabela:1612, classif:81, categoria:2702, variavel:109},
+  'citros':         {tabela:1613, classif:82, categoria:2733, variavel:2313,
+                      nota:'Aproximado pela área de laranja (IBGE não tem categoria "citros" genérica).'},
+  'amendoim':       {tabela:1612, classif:81, categoria:2691, variavel:109},
+  'algodão':        {tabela:1612, classif:81, categoria:2689, variavel:109},
+  'trigo':          {tabela:1612, classif:81, categoria:2716, variavel:109},
+  'sorgo':          {tabela:1612, classif:81, categoria:2714, variavel:109},
+  'batata':         {tabela:1612, classif:81, categoria:2695, variavel:109},
+  'tomate':         {tabela:1612, classif:81, categoria:2715, variavel:109},
+  'alho':           {tabela:1612, classif:81, categoria:2690, variavel:109},
+  'cebola':         {tabela:1612, classif:81, categoria:2697, variavel:109},
+  'seringueira':    {tabela:1613, classif:82, categoria:2721, variavel:2313,
+                      nota:'Refere-se à borracha (látex coagulado); pode não capturar seringais ainda não sangrados.'},
+  'banana':         {tabela:1613, classif:82, categoria:2720, variavel:2313},
+  'abacate':        {tabela:1613, classif:82, categoria:2717, variavel:2313},
+  'manga':          {tabela:1613, classif:82, categoria:2737, variavel:2313},
+  'uva':            {tabela:1613, classif:82, categoria:2748, variavel:2313},
+};
+function chaveTxt(s){ return (s||'').toLowerCase().trim(); }
+function normalizaFuzzy(s){ return chaveTxt(s).normalize('NFD').replace(/\p{Diacritic}/gu,''); }
+let cacheMunicipiosUF={}, cacheIBGEid={}, cacheCulturaMun={};
+async function idMunicipioIBGE(uf,mun){
+  const chave=uf+'|'+normalizaFuzzy(mun);
+  if(cacheIBGEid[chave]!==undefined) return cacheIBGEid[chave];
+  if(!cacheMunicipiosUF[uf]){
+    const r=await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios`);
+    cacheMunicipiosUF[uf]=await r.json();
+  }
+  const alvo=normalizaFuzzy(mun), lista=cacheMunicipiosUF[uf]||[];
+  let m=lista.find(x=>normalizaFuzzy(x.nome)===alvo);
+  if(!m) m=lista.find(x=>normalizaFuzzy(x.nome).includes(alvo)||alvo.includes(normalizaFuzzy(x.nome)));
+  cacheIBGEid[chave]=m?m.id:null;
+  return cacheIBGEid[chave];
+}
+async function buscaAreaCultura(codMun,cfg){
+  const u=`https://servicodados.ibge.gov.br/api/v3/agregados/${cfg.tabela}/periodos/-6/variaveis/${cfg.variavel}`
+        + `?localidades=N6[${codMun}]&classificacao=${cfg.classif}[${cfg.categoria}]`;
+  const j=await (await fetch(u)).json();
+  const serie=j?.[0]?.resultados?.[0]?.series?.[0]?.serie||{};
+  const anos=Object.keys(serie).sort();
+  for(let i=anos.length-1;i>=0;i--){
+    const v=serie[anos[i]];
+    if(v!=null && v!=='-' && v!=='...' && v!=='X' && isFinite(+v) && +v>0) return {ano:anos[i],areaHa:+v};
+  }
+  return null;
+}
+async function atualizaCulturaMunicipio(){
+  const bloco=document.getElementById('bloco-cultura-mun');
+  if(atual<0){ bloco.style.display='none'; return; }
+  const i=atual, P=POLIGONOS[i];
+  const culturaTxt=document.getElementById('campo-cultura').value.trim();
+  const chaveCultura=chaveTxt(culturaTxt);
+  const cfg=CULTURA_IBGE[chaveCultura];
+  const q=document.getElementById('quadro-cultura-mun'), n=document.getElementById('nota-cultura-mun');
+  const rot=document.getElementById('rotulo-cultura-mun');
+  if(!culturaTxt || !cfg || !P.municipioInfo){ bloco.style.display='none'; return; }
+  bloco.style.display='';
+  rot.textContent=`${culturaTxt} no município — IBGE (PAM)`;
+  q.innerHTML='<div class="metrica"><div class="rot">Consultando IBGE…</div><div class="val">—</div></div>';
+  n.textContent='';
+  const {mun,uf}=P.municipioInfo;
+  const chaveReq=chaveCultura+'|'+uf+'|'+normalizaFuzzy(mun);
+  const aindaValido=()=>atual===i && chaveTxt(document.getElementById('campo-cultura').value)===chaveCultura;
+  try{
+    if(!cacheCulturaMun[chaveReq]){
+      const codMun=await idMunicipioIBGE(uf,mun);
+      if(!codMun) throw new Error('município não localizado no IBGE');
+      const r=await buscaAreaCultura(codMun,cfg);
+      if(!r) throw new Error('sem dado divulgado nesse período');
+      cacheCulturaMun[chaveReq]={...r,mun,uf};
+    }
+    if(!aindaValido()) return;
+    const {ano,areaHa}=cacheCulturaMun[chaveReq];
+    const metrica=(rotL,val,un)=>`<div class="metrica"><div class="rot">${rotL}</div>
+        <div class="val">${val}${un?` <small>${un}</small>`:''}</div></div>`;
+    const pct=(P.areaUTM/10000)/areaHa*100;
+    q.innerHTML =
+        metrica(`Área de ${culturaTxt} em ${mun}`,nf(areaHa,0),'ha')
+      + metrica('Área desta prancha',nf(P.areaUTM/10000,2),'ha')
+      + metrica('Participação da prancha',nf(pct,3),'%');
+    n.textContent = `Fonte: IBGE, Produção Agrícola Municipal (PAM), ano-safra ${ano} — tabela ${cfg.tabela}, SIDRA.`
+      + (cfg.nota ? ' '+cfg.nota : '')
+      + ' Dado municipal declaratório/estimado pelo IBGE; não substitui levantamento de campo.';
+  }catch(e){
+    if(!aindaValido()) return;
+    q.innerHTML='';
+    n.textContent=`Não foi possível obter a área de ${culturaTxt} para ${mun||'este município'} no IBGE (${e.message}).`;
+  }
+  requestAnimationFrame(ajustaTabela);
+}
+
+/* =====================  clima: ERA5 via Open-Meteo  ===================== */
+let cacheClima = {};
+const MES = ['J','F','M','A','M','J','J','A','S','O','N','D'];
+
+async function buscaClima(P, anos, modelo){
+  const fim = new Date().getFullYear()-1, ini = fim-anos+1;
+  const u = `https://archive-api.open-meteo.com/v1/archive?latitude=${P.centro.lat.toFixed(4)}`
+          + `&longitude=${P.centro.lng.toFixed(4)}&start_date=${ini}-01-01&end_date=${fim}-12-31`
+          + `&daily=precipitation_sum,et0_fao_evapotranspiration&timezone=America%2FSao_Paulo`
+          + (modelo ? `&models=${modelo}` : '');
+  const j = await (await fetch(u)).json();
+  const d = j.daily; if(!d || !d.time) throw new Error(j.reason || 'resposta sem dados diários');
+
+  const anual={}, mensalP=Array(12).fill(0), mensalE=Array(12).fill(0);
+  d.time.forEach((t,i)=>{
+    const ano=+t.slice(0,4), mes=+t.slice(5,7)-1;
+    const chuva=d.precipitation_sum[i], eto=d.et0_fao_evapotranspiration[i];
+    anual[ano] = anual[ano] || {p:0,e:0};
+    if(chuva!=null){ anual[ano].p+=chuva; mensalP[mes]+=chuva; }
+    if(eto!=null){ anual[ano].e+=eto; mensalE[mes]+=eto; }
+  });
+  const anosLista = Object.keys(anual).map(Number).sort();
+  const somasP = anosLista.map(a=>anual[a].p), somasE = anosLista.map(a=>anual[a].e);
+  const media = v=>v.length ? v.reduce((a,b)=>a+b,0)/v.length : NaN;
+  if(!anosLista.length || !isFinite(media(somasP)) || media(somasE)<=0)
+    throw new Error('série sem precipitação ou ETo utilizáveis');
+  return {
+    modelo: modelo ? 'ERA5-Seamless' : 'combinação padrão',
+    ini: anosLista[0], fim: anosLista[anosLista.length-1], n: anosLista.length,
+    pMedia: media(somasP), pMin: Math.min(...somasP), pMax: Math.max(...somasP),
+    anoMin: anosLista[somasP.indexOf(Math.min(...somasP))],
+    anoMax: anosLista[somasP.indexOf(Math.max(...somasP))],
+    eMedia: media(somasE),
+    mensalP: mensalP.map(v=>v/anosLista.length), mensalE: mensalE.map(v=>v/anosLista.length)
+  };
+}
+function graficoClima(c){
+  const L=68, H=18, base=H-2.6, topo=3.4;
+  const maxV = Math.max(...c.mensalP, ...c.mensalE, 1);
+  const esc = v => base - (v/maxV)*(base-topo);
+  const larg = L/12;
+  const barras = c.mensalP.map((v,i)=>{
+    const h = base-esc(v);
+    return `<rect x="${(i*larg+larg*0.18).toFixed(2)}" y="${esc(v).toFixed(2)}" width="${(larg*0.64).toFixed(2)}"
+             height="${Math.max(h,0.1).toFixed(2)}" fill="#0f5d6b" opacity=".85"/>`;
+  }).join('');
+  const linha = c.mensalE.map((v,i)=>`${(i*larg+larg/2).toFixed(2)},${esc(v).toFixed(2)}`).join(' ');
+  const rotulos = MES.map((m,i)=>`<text x="${(i*larg+larg/2).toFixed(2)}" y="${H-0.2}" text-anchor="middle"
+             font-family="Archivo Narrow, sans-serif" font-size="2" fill="#4a575e">${m}</text>`).join('');
+  return `<svg viewBox="0 0 ${L} ${H}" style="width:100%;height:15mm" xmlns="http://www.w3.org/2000/svg">
+    ${barras}
+    <polyline points="${linha}" fill="none" stroke="#ff3d7f" stroke-width=".55" stroke-linejoin="round"/>
+    <line x1="0" y1="${base}" x2="${L}" y2="${base}" stroke="#0e1417" stroke-width=".2"/>
+    ${rotulos}
+    <line x1="0" y1="${topo}" x2="${L}" y2="${topo}" stroke="#9aa5ab" stroke-width=".12" stroke-dasharray=".8 .8"/>
+    <text x="0" y="${topo-0.7}" font-family="IBM Plex Mono, monospace"
+          font-size="1.9" fill="#4a575e">máx. ${Math.round(maxV)} mm/mês</text>
+  </svg>
+  <div class="legenda"><span><i style="background:#0f5d6b"></i>Precipitação</span>
+    <span><i style="background:#ff3d7f"></i>ETo (FAO-56)</span></div>`;
+}
+async function mostraClima(i){
+  const bloco=document.getElementById('bloco-clima');
+  if(i==null || i<0){ bloco.style.display='none'; return; }
+  const ligado=document.getElementById('clima').checked;
+  bloco.style.display = ligado ? '' : 'none';
+  if(!ligado){ if(atual>=0) preencheTalhoes(); return; }
+  const anos=+document.getElementById('periodo').value, chave=i+'|'+anos, P=POLIGONOS[i];
+  const q=document.getElementById('quadro-clima'), g=document.getElementById('clima-graf'), n=document.getElementById('nota-clima');
+  const pinta = c=>{
+    const bal=c.pMedia-c.eMedia;
+    document.getElementById('rotulo-clima').textContent=`Climatologia — ${c.ini}–${c.fim} (${c.n} anos)`;
+    const metrica=(rot,val,un)=>`<div class="metrica"><div class="rot">${rot}</div>
+        <div class="val">${val}${un?` <small>${un}</small>`:''}</div></div>`;
+    q.innerHTML =
+        metrica('Precipitação média anual',nf(c.pMedia,0),'mm')
+      + metrica('ETo média anual (FAO-56)',nf(c.eMedia,0),'mm')
+      + metrica('Balanço P − ETo',(bal>=0?'+':'−')+nf(Math.abs(bal),0),'mm')
+      + metrica(`Extremos (${c.anoMin} / ${c.anoMax})`,`${nf(c.pMin,0)} / ${nf(c.pMax,0)}`,'mm');
+    g.innerHTML=graficoClima(c);
+    requestAnimationFrame(ajustaTabela);
+    n.textContent=`Reanálise ${c.modelo} (~11 km) via Open-Meteo. ETo de referência para gramado; `
+      +'para a cultura, aplicar o Kc do estádio.';
+  };
+  if(cacheClima[chave]){ pinta(cacheClima[chave]); return; }
+  q.innerHTML='<dt>Consultando série histórica…</dt><dd>—</dd>'; g.innerHTML=''; n.textContent='';
+  try{
+    let c;
+    try{ c = await buscaClima(P,anos,'era5_seamless'); }
+    catch(e1){ c = await buscaClima(P,anos,''); }
+    cacheClima[chave]=c;
+    if(atual===i) pinta(c);
+  }catch(e){
+    if(atual!==i) return;
+    q.innerHTML='<dt>Série climática indisponível</dt><dd>—</dd>';
+    n.textContent='Não foi possível consultar o Open-Meteo (internet, proxy ou limite de uso).';
+    avisa('Clima indisponível no momento — o restante da prancha não é afetado.','alerta');
+  }
+}
+
+/* =====================  metadados digitados  ===================== */
+const CAMPOS_META=['campo-propriedade','campo-cliente','campo-cultura'];
+CAMPOS_META.forEach(id=>document.getElementById(id).addEventListener('input',()=>{
+  if(atual<0) return;
+  POLIGONOS[atual].meta = POLIGONOS[atual].meta || {};
+  POLIGONOS[atual].meta[id]=document.getElementById(id).value;
+}));
+document.getElementById('campo-cultura').addEventListener('input',atualizaCulturaMunicipio);
+document.getElementById('campo-municipio').addEventListener('input',()=>{
+  if(atual<0) return;
+  const txt=document.getElementById('campo-municipio').textContent.trim();
+  const [mun,uf]=txt.split('/').map(s=>s.trim());
+  POLIGONOS[atual].municipioInfo = mun ? {mun,uf:uf||''} : null;
+  atualizaCulturaMunicipio();
+});
+function restauraMeta(P){
+  const m=P.meta||{};
+  document.getElementById('campo-propriedade').value = m['campo-propriedade'] ?? P.nome;
+  document.getElementById('campo-cliente').value     = m['campo-cliente'] ?? '';
+  document.getElementById('campo-cultura').value     = m['campo-cultura'] ?? '';
+}
+
+/* =====================  estado vazio  ===================== */
+function estadoVazio(){
+  atual=-1; POLIGONOS=[]; cacheMunicipio={}; cacheClima={};
+  document.getElementById('vazio').style.display='';
+  document.getElementById('poligono').innerHTML='<option>— nenhum polígono —</option>';
+  ['quadro','tabela-talhoes','quadro-clima','clima-graf','quadro-operacoes','quadro-cultura-mun'].forEach(id=>document.getElementById(id).innerHTML='');
+  ['nota-area','nota-talhoes','nota-clima','nota-operacoes','nota-cultura-mun'].forEach(id=>document.getElementById(id).textContent='');
+  document.getElementById('rotulo-talhoes').textContent='Talhões do projeto';
+  document.getElementById('rotulo-clima').textContent='Climatologia';
+  document.getElementById('bloco-cultura-mun').style.display='none';
+  document.getElementById('campo-crs').textContent='—';
+  document.getElementById('campo-fonte').textContent='—';
+  document.getElementById('num-prancha').textContent='—';
+  const mun=document.getElementById('campo-municipio');
+  mun.textContent=''; mun.dataset.ph='município / UF';
+  ['campo-propriedade','campo-cliente','campo-cultura'].forEach(id=>document.getElementById(id).value='');
+  [camadaOutros,camadaLimite,camadaVertices,camadaGrade].forEach(c=>c.clearLayers());
+  document.getElementById('escala-texto').textContent='1:—';
+  mapa.setView([-15,-50],4);
+}
+function atualizaMarca(){
+  const v=document.getElementById('campo-consultor').value.trim();
+  const m=document.getElementById('marca-mapa');
+  m.style.display = v ? '' : 'none';
+  m.innerHTML = v ? `<span class="rotulinho">Consultoria técnica</span>${v}` : '';
+}
+
+/* =====================  seleção e recarga  ===================== */
+function aplicaEscala(){
+  if(atual<0) return;
+  const v=document.getElementById('escala').value, P=POLIGONOS[atual];
+  if(v==='fit') mapa.fitBounds(P.bounds,{padding:[26,26]});
+  else mapa.setView(P.bounds.getCenter(), zoomParaEscala(+v,P.bounds.getCenter().lat));
+}
+function selecionaPoligono(i){
+  atual=i;
+  const P=POLIGONOS[i];
+  if(!P.utm) calcula(P);
+  document.getElementById('vazio').style.display='none';
+  document.getElementById('poligono').value=String(i);
+  restauraMeta(P);
+  document.getElementById('campo-fonte').textContent=P.arquivo;
+  document.getElementById('campo-crs').textContent=
+    `SIRGAS 2000 · UTM ${P.fuso}${P.sul?'S':'N'} (EPSG:${P.epsg})`;
+  document.getElementById('num-prancha').textContent=
+    String(i+1).padStart(2,'0')+'/'+String(POLIGONOS.length).padStart(2,'0');
+  preencheQuadro(P); preencheTalhoes(); desenhaPoligonos();
+  aplicaEscala(); atualizaEscala(); desenhaMalha();
+  detectaMunicipio(i);
+  mostraClima(i);
+  recalculaOperacoes();
+  atualizaCulturaMunicipio();
+}
+function listaPoligonos(){
+  const sel=document.getElementById('poligono');
+  sel.innerHTML=POLIGONOS.map((P,i)=>{
+    const ha = P.areaUTM ? ` — ${nf(P.areaUTM/10000,2)} ha` : '';
+    return `<option value="${i}">${(i+1)+'. '+P.nome+ha}</option>`;
+  }).join('');
+}
+function adicionaPoligonos(novos,{substituir=false}={}){
+  if(!novos.length){ avisa('Nenhum polígono encontrado no arquivo.','erro'); return; }
+  novos.forEach(calcula);
+  POLIGONOS = substituir ? novos : POLIGONOS.concat(novos);
+  cacheMunicipio = substituir ? {} : cacheMunicipio;
+  listaPoligonos();
+  selecionaPoligono(POLIGONOS.length-novos.length);
+  avisa(`${novos.length} polígono(s) carregado(s). Total: ${POLIGONOS.length}.`,'ok');
+  setTimeout(()=>avisa(''),8000);
+}
+async function carregaArquivos(files){
+  const achados=[];
+  for(const f of files){
+    try{ achados.push(...await leArquivo(f)); }
+    catch(e){ avisa(`${f.name}: ${e.message}`,'erro'); }
+  }
+  if(achados.length) adicionaPoligonos(achados);
+}
+
+/* =====================  eventos  ===================== */
+document.getElementById('btn-abrir').addEventListener('click',()=>document.getElementById('arquivo').click());
+document.getElementById('btn-abrir-vazio').addEventListener('click',()=>document.getElementById('arquivo').click());
+document.getElementById('campo-consultor').addEventListener('input',atualizaMarca);
+document.getElementById('arquivo').addEventListener('change',e=>{ carregaArquivos([...e.target.files]); e.target.value=''; });
+document.getElementById('poligono').addEventListener('change',e=>selecionaPoligono(+e.target.value));
+document.getElementById('escala').addEventListener('change',()=>{ aplicaEscala(); atualizaEscala(); desenhaMalha(); });
+document.getElementById('grade').addEventListener('change',desenhaMalha);
+document.getElementById('rotulos').addEventListener('change',desenhaPoligonos);
+document.getElementById('vizinhos').addEventListener('change',desenhaPoligonos);
+document.getElementById('base').addEventListener('change',e=>{
+  const v=e.target.value;
+  mapa.removeLayer(osm); mapa.removeLayer(refEsri);
+  if(satelite) mapa.removeLayer(satelite);
+  if(v==='osm'){ osm.addTo(mapa); avisa(''); document.getElementById('creditos').textContent='Base: © OpenStreetMap contributors'; }
+  else { montaSatelite(iServidor); if(v==='esri_ref') refEsri.addTo(mapa); }
+});
+document.getElementById('clima').addEventListener('change',()=>mostraClima(atual));
+document.getElementById('periodo').addEventListener('change',()=>{
+  const el=document.getElementById('periodo');
+  let v=parseInt(el.value,10);
+  if(!isFinite(v)||v<1) v=1;
+  if(v>85) v=85;
+  el.value=v;
+  mostraClima(atual);
+});
+document.getElementById('operacoes').addEventListener('change',recalculaOperacoes);
+document.getElementById('op-vazao-un').addEventListener('change',recalculaOperacoes);
+['op-vazao','op-lamina','op-turno','op-jornada'].forEach(id=>
+  document.getElementById(id).addEventListener('input',recalculaOperacoes));
+document.getElementById('recarregar').addEventListener('click',()=>{ montaSatelite(0); mapa.invalidateSize(); });
+document.getElementById('imprimir').addEventListener('click',()=>window.print());
+document.getElementById('csv').addEventListener('click',()=>{
+  if(atual<0){ avisa('Carregue um polígono antes de exportar.','alerta'); return; }
+  const P=POLIGONOS[atual];
+  const meta=[['Propriedade',document.getElementById('campo-propriedade').value],
+              ['Cliente',document.getElementById('campo-cliente').value],
+              ['Cultura',document.getElementById('campo-cultura').value],
+              ['Municipio',document.getElementById('campo-municipio').textContent],
+              ['Area_ha',nf(P.areaUTM/10000,4)],['Perimetro_m',nf(P.perimetro)],[]];
+  const linhas=meta.concat([['Poligono','Vertice','E_m','N_m','Latitude','Longitude','Lado','Distancia_m','Azimute','EPSG']]);
+  P.anel.forEach((p,i)=>{
+    const l=P.lados[i];
+    linhas.push([P.nome,'P'+(i+1),P.utm[i][0].toFixed(3),P.utm[i][1].toFixed(3),
+                 p[0].toFixed(8),p[1].toFixed(8),`P${i+1}-P${l.para+1}`,l.dist.toFixed(3),l.az,P.epsg]);
+  });
+  const csv='\ufeff'+linhas.map(l=>l.join(';')).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download='coordenadas_'+P.nome.replace(/[^\w\-]+/g,'_')+'.csv'; a.click();
+});
+document.getElementById('csv-talhoes').addEventListener('click',()=>{
+  if(!POLIGONOS.length){ avisa('Carregue ao menos um pol\u00edgono antes de exportar.','alerta'); return; }
+  const linhas=[['N\u00ba','Talh\u00e3o','\u00c1rea_ha','\u00c1rea_m2','Per\u00edmetro_m','Arquivo']];
+  POLIGONOS.forEach((P,i)=>linhas.push([i+1,P.nome,nf(P.areaUTM/10000,4),P.areaUTM.toFixed(0),P.perimetro.toFixed(1),P.arquivo]));
+  const totalHa=POLIGONOS.reduce((s,P)=>s+P.areaUTM,0)/10000;
+  linhas.push(['','TOTAL',nf(totalHa,4),(totalHa*10000).toFixed(0),'','']);
+  if(document.getElementById('operacoes').checked){
+    const num=id=>parseFloat(document.getElementById(id).value.replace(',','.'));
+    const vazaoIn=num('op-vazao'), un=document.getElementById('op-vazao-un').value;
+    const laminaIn=num('op-lamina'), turnoIn=num('op-turno'), jornadaIn=num('op-jornada');
+    if([vazaoIn,laminaIn,turnoIn,jornadaIn].every(v=>isFinite(v)&&v>0)){
+      const vazaoDisp = un==='m3h' ? vazaoIn/3.6 : vazaoIn;
+      const vazaoNecessaria = (totalHa*10*laminaIn)*1000/((turnoIn*jornadaIn)*3600);
+      const nOperacoes = Math.max(1, Math.ceil(vazaoNecessaria/vazaoDisp));
+      linhas.push([]);
+      linhas.push(['Opera\u00e7\u00f5es do projeto','','','','','']);
+      linhas.push(['Vaz\u00e3o dispon\u00edvel (L/s)',nf(vazaoDisp,2)]);
+      linhas.push(['L\u00e2mina bruta por rega (mm)',nf(laminaIn,1)]);
+      linhas.push(['Turno de rega (dias)',nf(turnoIn,0)]);
+      linhas.push(['Jornada di\u00e1ria (h)',nf(jornadaIn,1)]);
+      linhas.push(['Vaz\u00e3o necess\u00e1ria (L/s)',nf(vazaoNecessaria,2)]);
+      linhas.push(['N\u00famero de opera\u00e7\u00f5es',String(nOperacoes)]);
+      linhas.push(['\u00c1rea por opera\u00e7\u00e3o (ha)',nf(totalHa/nOperacoes,2)]);
+      linhas.push(['Tempo por opera\u00e7\u00e3o (h)',nf((turnoIn*jornadaIn)/nOperacoes,1)]);
+    }
+  }
+  const csv='\ufeff'+linhas.map(l=>l.join(';')).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download='talhoes_projeto.csv'; a.click();
+});
+
+const prancha=document.getElementById('prancha');
+['dragenter','dragover'].forEach(ev=>document.addEventListener(ev,e=>{
+  e.preventDefault(); prancha.classList.add('arrastando'); }));
+['dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{
+  e.preventDefault(); if(ev==='drop'||e.relatedTarget===null) prancha.classList.remove('arrastando'); }));
+document.addEventListener('drop',e=>{ if(e.dataTransfer?.files?.length) carregaArquivos([...e.dataTransfer.files]); });
+
+mapa.on('zoomend moveend',()=>{ atualizaEscala(); desenhaMalha(); });
+window.addEventListener('resize',()=>mapa.invalidateSize());
+window.addEventListener('beforeprint',()=>mapa.invalidateSize());
+
+/* =====================  início  ===================== */
+document.getElementById('data-hoje').textContent=
+  new Date().toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'});
+estadoVazio();
+setTimeout(()=>mapa.invalidateSize(),300);
+</script>
+</body>
+</html>
