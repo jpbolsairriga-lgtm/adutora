@@ -204,7 +204,7 @@ main{flex:1;min-height:0;position:relative}
         <b>Editar:</b> clique no item para selecionar e arraste os vértices. Clique com o botão direito num vértice para apagá-lo.
         <b>Delete</b> remove o item selecionado.<br>
         <b>Encaixe:</b> o círculo verde/amarelo mostra onde o ponto vai encaixar (componente, vértice ou meio do tubo). Componentes encaixados ficam conectados: arrastar a bomba leva o tubo junto. Segure <b>Alt</b> para desenhar sem encaixe.<br>
-        <b>Sistemas:</b> peças do projeto (rosa) não se ligam às do recalque (laranja) — o X vermelho indica conexão proibida. A ligação entre os dois é pelo reservatório.
+        <b>Sistemas:</b> peças do projeto (rosa) não se ligam às do recalque (laranja) — o X vermelho indica conexão proibida. A ligação entre os dois é pelo reservatório. O <b>poço artesiano</b> e o <b>tubo do poço</b> (verdes) só se ligam entre si.
       </p>
     </aside>
   </section>
@@ -278,8 +278,9 @@ main{flex:1;min-height:0;position:relative}
    v1.12 2026-12-11 guia é só visual: sem cópia para o croqui e sem encaixe (tudo desenhado do zero)
    v1.13 2026-12-11 ao abrir o app pergunta Continuar × Começar novo; abrir outro protocolo limpa o guia anterior
    v1.14 2026-12-11 carreador/linha de plantio prolongados 10 m nas duas pontas; linha de plantio pede espaçamento entre
-                    plantas também; campos de espaçamento saíram do protocolo */
-const APP_VERSION = 'v1.14';
+                    plantas também; campos de espaçamento saíram do protocolo
+   v1.15 2026-12-15 Poço Artesiano (vazão m³/h obrigatória) + Tubo Poço Artesiano (verde) — só se conectam entre si */
+const APP_VERSION = 'v1.15';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -353,7 +354,10 @@ const ATRIB = {
              {k:'idade', l:'Idade da lavoura (anos)', num:1, un:'anos', ph:'ex.: 4  (0 = plantio novo)'}],
   bombaRec: [{k:'vazao', l:'Vazão a ser recalcada (m³/h)', num:1, un:'m³/h', ph:'ex.: 25', def:()=>S.form.vazaoRec},
              {k:'obs', l:'Observações', area:1, ph:'ex.: bomba existente, captação em balsa, distância da rede elétrica…'}],
+  poco:     [{k:'vazao', l:'Vazão do poço (m³/h)', num:1, un:'m³/h', ph:'ex.: 18', req:1}],
 };
+/* atributos obrigatórios (req) que faltam num item do croqui */
+const faltaAtrib = it => (ATRIB[it.tipo]||[]).filter(a=>a.req && (it[a.k]==null || String(it[a.k]).trim()==='' || (a.num && !(Number(it[a.k])>0))));
 const valAtrib = (it,a) => { const v=it[a.k]; if(v==null||v==='') return 'não informado';
   return a.num ? `${Number(v).toLocaleString('pt-BR',{maximumFractionDigits:2})} ${a.un}` : v; };
 const descAtrib = it => (ATRIB[it.tipo]||[]).map(a=>`${a.l.replace(/ \(.*\)$/,'')}: ${valAtrib(it,a)}`).join('\n');
@@ -366,6 +370,8 @@ function camposAtribHTML(it){
 function lerAtribModal(it){
   document.querySelectorAll('#mBody .mAt').forEach(el=>{ const a=ATRIB[it.tipo].find(x=>x.k===el.dataset.k); let v=el.value.trim();
     if(a.num){ const n=parseFloat(v.replace(',','.')); v = isNaN(n)?'':n; } it[a.k]=v; });
+  const f=faltaAtrib(it);
+  if(f.length){ alert(`Preencha: ${f.map(a=>a.l).join(', ')} — é obrigatório.`); return false; }
   return true;
 }
 
@@ -377,8 +383,10 @@ const TIPOS = {
   carreador:{g:'line', nome:'Carreador',          cor:'#FF0000', w:3, grupo:'Áreas e linhas'},
   adutora:  {g:'line', nome:'Adutora Projeto',    cor:'#FF00FF', w:4, grupo:'Áreas e linhas'},
   recalque: {g:'line', nome:'Adutora Recalque',   cor:'#FF8C00', w:4, grupo:'Áreas e linhas'},
+  tuboPoco: {g:'line', nome:'Tubo Poço Artesiano', cor:'#00C853', w:4, grupo:'Áreas e linhas', ab:'Tubo Poço'},
   bombaRec:   {g:'pt', nome:'Bomba Recalque',   sym:'hexR',   grupo:'Pontos', ab:'B. Rec'},
   boosterRec: {g:'pt', nome:'Booster Recalque', sym:'hexR',   grupo:'Pontos', ab:'Bst Rec'},
+  poco:       {g:'pt', nome:'Poço Artesiano',   sym:'poco',  grupo:'Pontos', ab:'Poço'},
   reserv:     {g:'pt', nome:'Reservatório',     sym:'res',   grupo:'Pontos', subs:['Reservatório','Represa','Açude',"Caixa d'água"]},
   filtragem:  {g:'pt', nome:'Filtragem',        sym:'filt',  grupo:'Pontos'},
   bombaProj:  {g:'pt', nome:'Bomba Projeto',    sym:'hex',   grupo:'Pontos', ab:'B. Proj'},
@@ -514,6 +522,7 @@ document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>{
 function simbolo(sym, n){
   switch(sym){
     case 'hex': return `<polygon points="7,3 21,3 27,14 21,25 7,25 1,14" fill="#FF00FF" stroke="#4a004a" stroke-width="1.6"/>`;
+    case 'poco': return `<circle cx="14" cy="14" r="12" fill="#00C853" stroke="#003d19" stroke-width="1.6"/><circle cx="14" cy="14" r="6.5" fill="#0b2e1a" stroke="#fff" stroke-width="1.6"/><circle cx="14" cy="14" r="2" fill="#7CF5A8"/>`;
     case 'hexR': return `<polygon points="7,3 21,3 27,14 21,25 7,25 1,14" fill="#FF8C00" stroke="#5a2e00" stroke-width="1.6"/>`;
     case 'res': return `<defs><linearGradient id="gr" x1="0" x2="1"><stop offset="0" stop-color="#0033cc"/><stop offset="1" stop-color="#33e0ff"/></linearGradient></defs><rect x="1" y="6" width="26" height="16" fill="url(#gr)" stroke="#001a40" stroke-width="1.4"/>`;
     case 'filt': return `<rect x="1" y="8" width="26" height="12" rx="6" fill="#f2f2f2" stroke="#333" stroke-width="1.4"/>`;
@@ -551,7 +560,7 @@ function iconeSVG(it, sel, escala=1){
       <g transform="translate(0,${sy})"><circle cx="14" cy="14" r="15" fill="none" stroke="#ffb300" stroke-width="3"/>${simbolo('obs', numObs(it))}</g></svg>`;
     return {url:'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg), W:W*escala, H:H*escala, ax:14*escala, ay:(sy+14)*escala};
   }
-  let txt = rotuloItem(it) + (it.tipo==='bombaRec' && it.vazao!=null && it.vazao!=='' ? ` · ${Number(it.vazao).toLocaleString('pt-BR')} m³/h` : ''); if(txt.length>34) txt = txt.slice(0,32)+'…';
+  let txt = rotuloItem(it) + ((it.tipo==='bombaRec'||it.tipo==='poco') && it.vazao!=null && it.vazao!=='' ? ` · ${Number(it.vazao).toLocaleString('pt-BR')} m³/h` : ''); if(txt.length>34) txt = txt.slice(0,32)+'…';
   const tw = Math.max(20, Math.round(txt.length*6.6)+12);
   const W = 32+tw, H = 44;
   const box = txt ? `<rect x="32" y="1" width="${tw}" height="18" rx="2" fill="${sel?'#fff3c4':'#e8ecf0'}" fill-opacity=".95" stroke="#222" stroke-width="1"/>
@@ -671,13 +680,20 @@ function atualizarHintDraft(){
    Componentes encaixam nos tubos (vértice ou meio do trecho) e tubos encaixam nos componentes.
    Encaixar no meio de uma adutora cria um vértice ali → junção real: arrastar o componente leva o tubo junto. */
 let projOv=null, snapMk=null, altDown=false;
-const SNAP_PX=16, TUBOS=['adutora','recalque'];
+const SNAP_PX=16, TUBOS=['adutora','recalque','tuboPoco'];
 const pxDe = ll => projOv?.getProjection()?.fromLatLngToContainerPixel(ll instanceof google.maps.LatLng ? ll : new google.maps.LatLng(ll));
-/* sistemas hidráulicos: projeto (P) × recalque (R) não se conectam; reservatório e demais itens são neutros */
-const SISTEMA = {bombaProj:'P', boosterProj:'P', filtragem:'P', valvula:'P', adutora:'P', bombaRec:'R', boosterRec:'R', recalque:'R'};
-const incompativel = (a,b) => !!(SISTEMA[a] && SISTEMA[b] && SISTEMA[a]!==SISTEMA[b]);
+/* sistemas hidráulicos: projeto (P) × recalque (R) não se conectam; reservatório e demais itens são neutros.
+   Poço artesiano (A): poço e tubo do poço SÓ se conectam entre si (nem com o reservatório). */
+const SISTEMA = {bombaProj:'P', boosterProj:'P', filtragem:'P', valvula:'P', adutora:'P', bombaRec:'R', boosterRec:'R', recalque:'R', poco:'A', tuboPoco:'A'};
+const HIDRAULICO = t => !!SISTEMA[t] || t==='reserv';
+const incompativel = (a,b) => {
+  if(SISTEMA[a]==='A' || SISTEMA[b]==='A') return HIDRAULICO(a) && HIDRAULICO(b) && SISTEMA[a]!==SISTEMA[b];
+  return !!(SISTEMA[a] && SISTEMA[b] && SISTEMA[a]!==SISTEMA[b]);
+};
 function avisoBloqueio(ator, alvo){
   const n=t=>TIPOS[t].nome, sis=t=>SISTEMA[t]==='P'?'projeto':'recalque';
+  if(SISTEMA[ator]==='A' || SISTEMA[alvo]==='A'){
+    aviso(`<b>Conexão não permitida:</b> ${esc(n(ator))} não pode ser ligado(a) a ${esc(n(alvo))}. O <b>Poço Artesiano</b> e o <b>Tubo Poço Artesiano</b> só se conectam entre si.`); return; }
   aviso(`<b>Conexão não permitida:</b> ${esc(n(ator))} (sistema de ${sis(ator)}) não pode ser ligada a ${esc(n(alvo))} (sistema de ${sis(alvo)}). A ligação entre os dois sistemas é feita pelo reservatório.`);
 }
 let avisoT=null;
@@ -788,7 +804,8 @@ async function novoPonto(tipo, ll){
     if(!sub){ seq--; return; } it.sub=sub;
   }
   if(ATRIB[tipo]){
-    const ok = await perguntar(T.nome, camposAtribHTML(it), ()=>lerAtribModal(it));
+    let ok;
+    while(true){ ok = await perguntar(T.nome, camposAtribHTML(it), ()=>lerAtribModal(it)); if(ok!==false) break; }   // false = faltou obrigatório → pergunta de novo
     if(!ok){ seq--; return; }
   }
   S.items.push(it); criarOverlay(it); salvar();
@@ -945,7 +962,7 @@ function renderLista(){
   const a=areaTalhoes(); const tl=[];
   if(a) tl.push(`<b>Área dos talhões:</b> ${fmt(a/10000)} ha`);
   const aa=areaTipo('ampliacao'); if(aa) tl.push(`<b>Ampliação futura:</b> ${fmt(aa/10000)} ha`);
-  ['adutora','recalque','carreador','plantio'].forEach(t=>{ const c=comprimento(t); if(c) tl.push(`<b>${TIPOS[t].nome}:</b> ${fmt(c,0)} m`); });
+  ['adutora','recalque','tuboPoco','carreador','plantio'].forEach(t=>{ const c=comprimento(t); if(c) tl.push(`<b>${TIPOS[t].nome}:</b> ${fmt(c,0)} m`); });
   $('tot').style.display = tl.length?'block':'none'; $('tot').innerHTML=tl.join('<br>');
   // painel do selecionado
   const sb=$('selBox'); const it=S.items.find(i=>i.id===selId);
@@ -1010,7 +1027,7 @@ $('gps').onclick=()=>{ if(!navigator.geolocation||!map) return;
 /* ======================= PERFIL DE ELEVAÇÃO (adutora, recalque, plantio, carreador) =======================
    Amostra a linha a cada ~5 m (+ todos os vértices), busca cotas no Google Elevation (fallback Open-Meteo/Copernicus 90 m)
    e desenha o perfil num painel sob o mapa; passar o mouse no gráfico mostra o ponto no mapa. */
-const PERFIL_TIPOS=['adutora','recalque','plantio','carreador'];
+const PERFIL_TIPOS=['adutora','recalque','tuboPoco','plantio','carreador'];
 let perfMk=null, perfAtual=null;
 function amostrarLinha(it){
   const sph=google.maps.geometry.spherical, P=it.path.map(p=>new google.maps.LatLng(p));
@@ -1150,6 +1167,8 @@ function abrirNomenclatura(){
   tag(640,272,'Carreador',596,250,'#FF0000');
   tag(70,150,'Observação (clique no marcador para ler)',380,170,'#1565C0');
   tag(560,206,'Linha de Plantio',700,214,'#FFFF00');
+  tag(20,206,'Poço Artesiano',60,262,'#00C853');
+  tag(170,236,'Tubo Poço Artesiano',150,268,'#00C853');
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 520">
   <defs><linearGradient id="bgN" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0c2a3b"/><stop offset="1" stop-color="#1d4a37"/></linearGradient>
   <pattern id="grN" width="26" height="26" patternUnits="userSpaceOnUse"><path d="M26 0H0V26" fill="none" stroke="rgba(255,255,255,.05)"/></pattern>
@@ -1161,9 +1180,10 @@ function abrirNomenclatura(){
   <path d="${tal}" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
   ${ln('recalque','M80,468 L135,415 L205,398 L262,386 L300,394')}
   ${ln('adutora','M372,350 L462,350 L470,276')}
+  ${ln('tuboPoco','M60,262 L150,268 L230,250')}
   <rect x="300" y="368" width="96" height="48" rx="4" fill="url(#gr2)" stroke="#001a40" stroke-width="1.5"/>
   ${lead.join('')}
-  ${sym('bombaRec',80,468)}${sym('boosterRec',205,398)}${sym('bombaProj',316,350)}${sym('filtragem',354,350)}${sym('boosterProj',465,318)}${sym('valvula',470,270)}${sym('obs',380,170)}
+  ${sym('bombaRec',80,468)}${sym('boosterRec',205,398)}${sym('bombaProj',316,350)}${sym('filtragem',354,350)}${sym('boosterProj',465,318)}${sym('valvula',470,270)}${sym('obs',380,170)}${sym('poco',60,262)}
   ${tags.join('')}
   </svg>`;
   $('nomSvg').innerHTML=svg;
@@ -1180,6 +1200,7 @@ function faltando(){
   const f = CAMPOS.filter(c=>(c.req||c.opts) && ativo(c) && !String(S.form[c.k]??'').trim());
   if(PLANILHA_URL && consultores.length && S.form.consultor && !codigoConsultor()) f.push({k:'consultor', l:'Consultor(a) de Vendas (escolha na lista da planilha)'});
   CAMPOS.filter(c=>c.extra && S.form[c.k]==='Sim' && !S.form[c.extra.k]).forEach(c=>f.push({k:c.k, l:c.l+' (informar a área)'}));
+  S.items.forEach(i=>faltaAtrib(i).forEach(a=>f.push({k:'croqui_'+i.id, l:`${TIPOS[i.tipo].nome} no croqui: ${a.l}`})));
   return f;
 }
 function atualizarEnvio(){
@@ -1329,7 +1350,7 @@ async function gerarPDF(){
       else if(T.g==='poly'){ if(T.fill){ const [r,gg,bb]=hexRgb(T.fill); doc.setFillColor(r,gg,bb); doc.rect(lx,ly-3.4,10,4,'F'); }
         else { doc.setFillColor(90,100,110); doc.rect(lx,ly-3.4,10,4,'F'); doc.setDrawColor(255); doc.setLineWidth(.7); doc.rect(lx+.6,ly-2.8,8.8,2.8); } }
       else { try{ const ic=await svgPng(T.sym); doc.addImage(ic,'PNG',lx+2,ly-4,5,5);}catch(e){} }
-      let tx = k==='bombaRec' ? `${T.nome} — ${its.map(i=>valAtrib(i,ATRIB.bombaRec[0])).join(' / ')}`
+      let tx = (k==='bombaRec'||k==='poco') ? `${T.nome} — ${its.map(i=>valAtrib(i,ATRIB[k][0])).join(' / ')}`
              : T.g==='pt' ? `${T.nome}${its.length>1?' ('+its.length+')':''}`
              : T.g==='poly' ? `${T.nome} — ${fmt(areaTipo(k)/10000)} ha`
              : k==='plantio' ? `${T.nome} — esp. ${[...new Set(its.map(espCurto).filter(Boolean))].join(' / ')||'não informado'}`
@@ -1367,8 +1388,8 @@ async function svgPng(sym){
 
 /* ======================= KML ======================= */
 const kmlCor = (hex,a='ff') => { const [r,g,b]=hexRgb(hex); return a+[b,g,r].map(v=>v.toString(16).padStart(2,'0')).join(''); };
-const ICONES = {hexR:'shapes/polygon.png', hex:'shapes/polygon.png', res:'shapes/square.png', filt:'shapes/donut.png', valv:'shapes/triangle.png', obs:'shapes/info-i.png'};
-const COR_PT = {hexR:'#FF8C00', hex:'#FF00FF', res:'#1E64FF', filt:'#FFFFFF', valv:'#222222', obs:'#FFFFFF'};
+const ICONES = {hexR:'shapes/polygon.png', hex:'shapes/polygon.png', res:'shapes/square.png', filt:'shapes/donut.png', valv:'shapes/triangle.png', obs:'shapes/info-i.png', poco:'shapes/target.png'};
+const COR_PT = {hexR:'#FF8C00', hex:'#FF00FF', res:'#1E64FF', filt:'#FFFFFF', valv:'#222222', obs:'#FFFFFF', poco:'#00C853'};
 function gerarKML(){
   const x=s=>String(s??'').replace(/[<>&'"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&apos;','"':'&quot;'}[c]));
   let st='';
@@ -1627,12 +1648,14 @@ function tipoPorNome(n, geo){
   n=(n||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
   if(geo==='Polygon') return /amplia/.test(n) ? 'ampliacao' : 'talhao';
   if(geo==='LineString'){
+    if(n.includes('poco')) return 'tuboPoco';
     if(n.includes('recalque')) return 'recalque';
     if(n.includes('adutora')) return 'adutora';
     if(n.includes('carreador')) return 'carreador';
     if(n.includes('plantio')||n.includes('linha')) return 'plantio';
     return 'plantio';
   }
+  if(n.includes('poco')) return 'poco';
   if(n.includes('booster')) return n.includes('recalque')?'boosterRec':'boosterProj';
   if(n.includes('bomba')) return n.includes('recalque')?'bombaRec':'bombaProj';
   if(n.includes('filtr')) return 'filtragem';
