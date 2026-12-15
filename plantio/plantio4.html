@@ -539,7 +539,7 @@ body.apresentacao-ativa #statusBarCad{display:none;}
 <div id="titlebar">
   <img src="logo-icone-64.png" alt="Agrolinhas" onerror="this.style.display='none'">
   <div class="tb-id">
-    <h1>Agrolinhas — Sistematização de Plantio <span id="verLabel">v6.11 · Ribbon</span><span id="dotAtualizacao" title="Nova versão disponível — clique pra ver" onclick="_cliqueDotAtualizacao()"></span></h1>
+    <h1>Agrolinhas — Sistematização de Plantio <span id="verLabel">v6.12 · Ribbon</span><span id="dotAtualizacao" title="Nova versão disponível — clique pra ver" onclick="_cliqueDotAtualizacao()"></span></h1>
     <div class="tb-sub">João Paulo de Oliveira · Eng. Agrônomo</div>
   </div>
   <div id="projArqLbl"></div>
@@ -12366,7 +12366,24 @@ function _importarTalhoesELinhas(poligonosLL, linhasLL) {
   novos.forEach(t => t.polyPts.forEach(p => allPts.push([p.lat, p.lng])));
   if(allPts.length) map.fitBounds(allPts, { padding: [50, 50] });
 
-  return { talhoes: novos.length, linhas: linhasAssociadas };
+  return { talhoes: novos.length, linhas: linhasAssociadas, novos };
+}
+
+// v6.12: pedido do usuário — DXF só com linhas: "o app criou um polígono, não quero isso, pois o
+// piloto de trator que vou exportar lê apenas linhas". O talhão continua existindo por dentro (é
+// onde as linhas moram, pra selecionar/exportar/salvar), mas o contorno fica INVISÍVEL e nunca é
+// exportado: _layerVisivel o trata como oculto (KML/DXF/relatório) e os exportadores de monitor
+// pulam Boundary/POLYGON/OperationalBoundary. A marca fica na própria camada (_soLinhas), que
+// acompanha o talhão ao ativar/travar de novo; setStyle da camada é travado em transparente pra
+// seleção/realce nunca o redesenhar. O cartão do talhão mostra só linhas e metros lineares.
+function _marcarTalhaoSoLinhas(t) {
+  const lyr = t && t.polyLayer;
+  if(!lyr || lyr._soLinhas) return;
+  lyr._soLinhas = true;
+  const setStyleOrig = lyr.setStyle;
+  lyr.setStyle = function(st) { return setStyleOrig.call(this, Object.assign({}, st, { opacity: 0, fillOpacity: 0 })); };
+  lyr.setStyle({});
+  if(t.infoMarker) { t.infoMarker.remove(); t.infoMarker = _criarInfoMarkerParaTalhao(t); }
 }
 
 // Importa uma lista de polígonos (lat/lng) como talhões já travados de uma vez — usado quando um
@@ -12452,8 +12469,8 @@ async function importarTalhaoDxf(file) {
 
   const formasLidas = _parseDXFFormas(texto);
   // v6.11: aceita DXF sem contorno fechado (ver _dxfResolverContornosAbertos)
-  const { poligonos: poligonosUTM, linhas: linhasUTM, contornoEstimado, fechadosAuto } = _dxfResolverContornosAbertos(formasLidas.poligonos, formasLidas.linhas);
-  if(!poligonosUTM.length) {
+  const { poligonos: poligonosUTM, linhas: linhasUTM, soLinhas, fechadosAuto } = _dxfResolverContornosAbertos(formasLidas.poligonos, formasLidas.linhas);
+  if(!poligonosUTM.length && !linhasUTM.length) {
     setStatus('Não encontrei nenhuma polilinha/linha no DXF pra importar (confira se o desenho é LWPOLYLINE, POLYLINE ou LINE e se está na área de modelo).', 'err');
     return;
   }
@@ -12462,7 +12479,7 @@ async function importarTalhaoDxf(file) {
   const linhasLL = linhasUTM.map(pts => pts.map(converte));
 
   let boundsTodos = null;
-  try { boundsTodos = L.latLngBounds(poligonos.flat()); } catch(e) {}
+  try { boundsTodos = L.latLngBounds(poligonos.length ? poligonos.flat() : linhasLL.flat()); } catch(e) {}
   if(boundsTodos) {
     if(_spanBoundsGraus(boundsTodos) > _LIMITE_SPAN_GRAUS) {
       setStatus(`O(s) contorno(s) do DXF cobririam uma área maior que qualquer fazenda (mais de ${_LIMITE_SPAN_GRAUS}° de extensão) — a zona/hemisfério UTM selecionados (grupo "Dados Locais") provavelmente não são os do seu DXF. Confira e importe de novo.`, 'err');
@@ -12477,9 +12494,24 @@ async function importarTalhaoDxf(file) {
   // v5.51: só usa o atalho de "1 polígono -> fica ATIVO, ainda editável ponto a ponto" (comportamento
   // de sempre) quando NÃO tem linha nenhuma junto — com linhas, precisa do talhão já ARQUIVADO (ver
   // _importarTalhoesELinhas) pra ter onde associar elas.
-  const avisoContorno = contornoEstimado
-    ? ' O DXF não tinha contorno fechado — usei o contorno externo das linhas (confira e ajuste os vértices se precisar).'
-    : (fechadosAuto ? ` ${fechadosAuto} contorno(s) estava(m) aberto(s) no DXF e foi(ram) fechado(s) automaticamente.` : '');
+  // v6.12: DXF sem contorno nenhum → importa SÓ as linhas (sem polígono — ver _marcarTalhaoSoLinhas);
+  // o "recipiente" interno é o casco das linhas com folga de 3 m.
+  if(soLinhas) {
+    let anel = null;
+    try {
+      const fc = turf.featureCollection(linhasLL.flat().map(p => turf.point([p.lng, p.lat])));
+      const casco = turf.convex(fc);
+      const base = casco || turf.bboxPolygon(turf.bbox(fc));
+      const buf = turf.buffer(base, 3, { units: 'meters' });
+      if(buf && buf.geometry.type === 'Polygon') anel = buf.geometry.coordinates[0].slice(0, -1).map(([x, y]) => L.latLng(y, x));
+    } catch(e) { console.error(e); }
+    if(!anel || anel.length < 3) { setStatus('Não consegui montar o talhão das linhas do DXF.', 'err'); return; }
+    const r = _importarTalhoesELinhas([anel], linhasLL);
+    (r.novos || []).forEach(_marcarTalhaoSoLinhas);
+    setStatus(`${r.linhas} linha(s) importada(s) do DXF, sem contorno (o DXF não tinha polígono fechado) — exportam pro monitor só como linhas.`, 'ok');
+    return;
+  }
+  const avisoContorno = fechadosAuto ? ` ${fechadosAuto} contorno(s) estava(m) aberto(s) no DXF e foi(ram) fechado(s) automaticamente.` : '';
   if(poligonos.length === 1 && !linhasLL.length) {
     _importarPoligonoUnicoAtivo(poligonos[0]);
     if(avisoContorno) setStatus(`Polígono importado: ${areaHa(poligonos[0]).toFixed(2)} ha.${avisoContorno}`, 'ok');
@@ -12498,8 +12530,7 @@ async function importarTalhaoDxf(file) {
 //     vários pedaços) são emendados — se a emenda fecha, vira contorno; se não, ficam como eram;
 //  2) polilinha aberta cujas pontas quase se encontram (folga ≤ 5% do comprimento, área > 100 m²) é
 //     fechada — é o contorno desenhado sem a opção "Fechar"; linha de plantio nunca cumpre isso;
-//  3) sem contorno nenhum: com uma única forma aberta, ela mesma vira o contorno; com várias (só
-//     linhas de plantio), o contorno é o casco convexo de todas e as linhas vão pra dentro dele.
+//  3) sem contorno nenhum: v6.12 — tudo vira linha, sem polígono (ver _marcarTalhaoSoLinhas).
 function _dxfResolverContornosAbertos(poligonos, linhas) {
   poligonos = poligonos.slice();
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -12566,23 +12597,8 @@ function _dxfResolverContornosAbertos(poligonos, linhas) {
     abertas.push(l);
   });
 
-  // 3) nenhum contorno: estima
-  let contornoEstimado = false;
-  if(!poligonos.length && abertas.length) {
-    if(abertas.length === 1) {
-      const l = abertas[0];
-      if(l.length >= 3 && areaAbs(l) > 1) return { poligonos: [l], linhas: [], contornoEstimado: false, fechadosAuto: fechadosAuto + 1 };
-    }
-    try {
-      const casco = turf.convex(turf.featureCollection(abertas.flat().map(p => turf.point([p.x, p.y]))));
-      if(casco) {
-        const anel = casco.geometry.coordinates[0].map(([x, y]) => ({ x, y }));
-        anel.pop(); // ponto de fechamento
-        if(anel.length >= 3) { poligonos.push(anel); contornoEstimado = true; }
-      }
-    } catch(e) {}
-  }
-  return { poligonos, linhas: abertas, contornoEstimado, fechadosAuto };
+  // 3) nenhum contorno: v6.12 — importa só as linhas (sem polígono), ver importarTalhaoDxf
+  return { poligonos, linhas: abertas, soLinhas: !poligonos.length && abertas.length > 0, fechadosAuto };
 }
 
 // Fluxo de sempre pra um único polígono importado: vira o polígono ATIVO (ainda não travado), pronto
@@ -12863,7 +12879,9 @@ function kmlPolygonCoords(pts) {
 // layer faz parte (um talhão pode ter o contorno desligado mas as linhas ligadas, por exemplo —
 // checar o layer individual, não a categoria inteira, cobre esse caso certinho). Usada por
 // exportarKML/exportarDXF (ver lá) pra exportar só o que está realmente visível no mapa agora.
-function _layerVisivel(layer) { return !!(layer && map.hasLayer(layer)); }
+// v6.12: contorno de talhão "só linhas" (DXF sem contorno) é só um recipiente interno — nunca é
+// exportado (KML/DXF/relatório tratam como camada oculta).
+function _layerVisivel(layer) { return !!(layer && map.hasLayer(layer) && !layer._soLinhas); }
 
 function exportarKML() {
   try { _exportarKMLInterno(); }
@@ -13618,8 +13636,8 @@ async function exportarMonitorGPS() {
   const fazenda = _nomePastaSeguro($('monitorFazenda').value, 'Fazenda');
 
   // Mesmos talhões que o Exportar KML/DXF já reúne: arquivados + o ativo (se tiver contorno/linhas).
-  const fontes = talhoesArquivados.map(t => ({ nome: `Talhão ${t.idx}`, polyPts: t.polyPts, linhas: t.linhas, spacing: t.spacing }));
-  if(polyPts.length >= 3 || linhas.length) fontes.push({ nome: `Talhão ${talhoesArquivados.length + 1}`, polyPts, linhas, spacing: spacingAtual });
+  const fontes = talhoesArquivados.map(t => ({ nome: `Talhão ${t.idx}`, polyPts: t.polyPts, linhas: t.linhas, spacing: t.spacing, soLinhas: !!(t.polyLayer && t.polyLayer._soLinhas) }));
+  if(polyPts.length >= 3 || linhas.length) fontes.push({ nome: `Talhão ${talhoesArquivados.length + 1}`, polyPts, linhas, spacing: spacingAtual, soLinhas: !!(polyLayer && polyLayer._soLinhas) });
   if(!fontes.length) { setStatus('Nenhum talhão desenhado ainda.', 'err'); return; }
 
   try {
@@ -13680,7 +13698,7 @@ async function _exportarTrimbleAgGPS(produtor, fazenda, fontes) {
   const base = zip.folder('AgGPS').folder('Data').folder(produtor).folder(fazenda);
   let algumTalhao = 0;
   fontes.forEach(f => {
-    const arquivos = _gerarPastaAgGpsTalhao(f.polyPts, f.linhas);
+    const arquivos = _gerarPastaAgGpsTalhao(f.soLinhas ? null : f.polyPts, f.linhas);
     if(!Object.keys(arquivos).length) return;
     const pastaTalhao = base.folder(_nomePastaSeguro(f.nome, 'Talhao'));
     Object.entries(arquivos).forEach(([nome, conteudo]) => pastaTalhao.file(nome, conteudo));
@@ -13754,12 +13772,12 @@ function _gerarPacoteAgres(fontes) {
 
   // Perímetro — união robusta dos talhões + buffer de 4m pra fora (ver comentário grande acima).
   try {
-    const polysTurf = talhoesValidos.map(f => {
+    const polysTurf = talhoesValidos.filter(f => !f.soLinhas).map(f => {
       const anel = [...f.polyPts.map(p => [p.lng, p.lat])];
       anel.push(anel[0]);
       return turf.polygon([anel]);
     });
-    const uniao = polysTurf.length > 1 ? _unirPoligonosRobusto(polysTurf) : polysTurf[0];
+    const uniao = polysTurf.length > 1 ? _unirPoligonosRobusto(polysTurf) : (polysTurf[0] || null);
     const bufferizado = uniao ? turf.buffer(uniao, 4, { units: 'meters' }) : null;
     if(bufferizado && bufferizado.geometry.type === 'Polygon') {
       const anelAberto = bufferizado.geometry.coordinates[0].slice(0, -1); // tira o fechamento duplicado (turf sempre fecha o anel)
@@ -13770,13 +13788,17 @@ function _gerarPacoteAgres(fontes) {
   } catch(e) { console.error('Agres: falha ao gerar perímetro (união/buffer) — seguindo só com os talhões.', e); }
 
   talhoesValidos.forEach((f, i) => {
+    if(f.soLinhas) return; // v6.12: talhão "só linhas" não vira polígono
     const anelXY = _garantirSentidoHorario(f.polyPts.map(p => [p.lng, p.lat]));
     registrosPoligono.push({ pontos: [...anelXY, anelXY[0]] });
     dbfPoligono.push({ layer: 'talhao', buffer_m: 0, nome: `T${i + 1}`, ...camposEstiloVazios });
   });
 
-  const { shp: polygonShp, shx: polygonShx } = _gerarShpShx(5, registrosPoligono);
-  const polygonDbf = _gerarDbf(camposPoligono, dbfPoligono);
+  let polygonShp = null, polygonShx = null, polygonDbf = null;
+  if(registrosPoligono.length) {
+    ({ shp: polygonShp, shx: polygonShx } = _gerarShpShx(5, registrosPoligono));
+    polygonDbf = _gerarDbf(camposPoligono, dbfPoligono);
+  }
 
   // ── POLYLINE.shp/shx/dbf — 1 registro multi-parte (todas as linhas de plantio do projeto) ──
   const camposLinha = [
@@ -13809,14 +13831,16 @@ function _gerarPacoteAgres(fontes) {
 
   return {
     arquivos: {
-      'POLYGON.shp': polygonShp, 'POLYGON.shx': polygonShx, 'POLYGON.dbf': polygonDbf,
-      'POLYGON.prj': _AGRES_PRJ, 'POLYGON.cpg': 'UTF-8',
+      ...(polygonShp ? {
+        'POLYGON.shp': polygonShp, 'POLYGON.shx': polygonShx, 'POLYGON.dbf': polygonDbf,
+        'POLYGON.prj': _AGRES_PRJ, 'POLYGON.cpg': 'UTF-8'
+      } : {}),
       ...(polylineShp ? {
         'POLYLINE.shp': polylineShp, 'POLYLINE.shx': polylineShx, 'POLYLINE.dbf': polylineDbf,
         'POLYLINE.prj': _AGRES_PRJ, 'POLYLINE.cpg': 'UTF-8'
       } : {})
     },
-    nTalhoes: talhoesValidos.length, nLinhas: partesLinha.length
+    nTalhoes: registrosPoligono.length ? talhoesValidos.filter(f => !f.soLinhas).length : 0, nLinhas: partesLinha.length
   };
 }
 
@@ -13941,7 +13965,9 @@ function _gerarSetupFileJohnDeere(produtor, fazenda, fontes) {
     fieldsXml += `<Field LastModifiedDate="${isoLocal}" Archived="false" StringGuid="${fieldGuid}" Name="${_escaparXml(f.nome)}"><Farm>${farmGuid}</Farm></Field>`;
     nTalhoes++;
 
-    // Boundary — 1 polígono, sentido anti-horário (GeoJSON)
+    // Boundary — 1 polígono, sentido anti-horário (GeoJSON). v6.12: talhão "só linhas" (DXF sem
+    // contorno) não leva contorno nenhum pro monitor.
+    if(!f.soLinhas) {
     const boundaryGuid = crypto.randomUUID();
     const anelXY = _garantirSentidoAntiHorario(f.polyPts.map(p => [p.lng, p.lat]));
     const anelFechado = [...anelXY, anelXY[0]];
@@ -13955,6 +13981,7 @@ function _gerarSetupFileJohnDeere(produtor, fazenda, fontes) {
     });
     spatialFiles[`Boundary${boundaryGuid}.gjson`] = boundaryGeoJson;
     boundariesXml += `<OperationalBoundary LastModifiedDate="${isoLocal}" Archived="false" StringGuid="${boundaryGuid}" TaggedEntity="${fieldGuid}" Name="LIMITE EXTERNO"><SignalType Representation="dtSignalType" Value="dtiSignalTypeRTK" /><Geometry><FilenameWithExtension>Boundary${boundaryGuid}.gjson</FilenameWithExtension><Path>./SpatialFiles/</Path></Geometry><VersionDelimiter xmlns="urn:schemas-johndeere-com:SetupCore">Version 2.19</VersionDelimiter><VersionsEnd xmlns="urn:schemas-johndeere-com:SetupCore">End</VersionsEnd></OperationalBoundary>`;
+    }
 
     // AdaptiveCurve — MultiLineString com TODAS as linhas de plantio já traçadas (1 sub-lista de
     // coordenadas por linha — mesmo princípio do LineFeature da Trimble).
@@ -14277,7 +14304,7 @@ async function _exportarJohnDeereGS3RCD(produtor, fazenda, fontes) {
     const field = { erid: _rcdUuid(), nome: f.nome };
     fields.push(field);
     const boundaryGuid = crypto.randomUUID();
-    const boundary = { erid: `{${boundaryGuid}}`, mbr: _rcdMbr(f.polyPts) };
+    const boundary = f.soLinhas ? null : { erid: `{${boundaryGuid}}`, mbr: _rcdMbr(f.polyPts) };
 
     // TODAS as linhas de plantio do talhão (antes: só a 1ª)
     const linhas = [];
@@ -14289,8 +14316,10 @@ async function _exportarJohnDeereGS3RCD(produtor, fazenda, fontes) {
     let curva = null;
     const shard = field.erid.replace(/[{}]/g, '').slice(0, 2).toUpperCase();
     const pastaCampo = pastaFields.folder(shard).folder(field.erid.replace(/[{}]/g, ''));
-    pastaCampo.file(`Boundary${boundaryGuid}.fdData`, _rcdBoundaryFdData());
-    pastaCampo.file(`Boundary${boundaryGuid}.fdShape`, _rcdBoundaryFdShape(f.polyPts));
+    if(boundary) {
+      pastaCampo.file(`Boundary${boundaryGuid}.fdData`, _rcdBoundaryFdData());
+      pastaCampo.file(`Boundary${boundaryGuid}.fdShape`, _rcdBoundaryFdShape(f.polyPts));
+    }
     if(linhas.length) {
       const curveGuid = crypto.randomUUID();
       const { bytes, ref, nPontos } = _rcdCurveTrackMultiFdShape(linhas);
@@ -16525,7 +16554,7 @@ function _criarInfoMarkerParaTalhao(t) {
   const html = `<div class="poly-label">
     <div class="poly-label-head">&#9632; Talh&#227;o ${t.idx}</div>
     <div class="poly-label-body">
-      <div class="poly-label-row"><span class="poly-label-lbl">&#193;rea</span><span class="poly-label-val">${(t.areaHa||0).toFixed(2)} ha</span></div>
+      ${(t.polyLayer && t.polyLayer._soLinhas) ? '' : `<div class="poly-label-row"><span class="poly-label-lbl">&#193;rea</span><span class="poly-label-val">${(t.areaHa||0).toFixed(2)} ha</span></div>`}
       <div class="poly-label-row"><span class="poly-label-lbl">Espa&#231;amento</span><span class="poly-label-val">${t.spacing||'&#8212;'} m</span></div>
       <div class="poly-label-row"><span class="poly-label-lbl">Linhas</span><span class="poly-label-val">${t.count||0}</span></div>
       <div class="poly-label-row"><span class="poly-label-lbl">Metros lineares</span><span class="poly-label-val">${fmt(t.metrosLin||0)} m</span></div>
@@ -21797,14 +21826,14 @@ function _projTalhaoSer(t, ativo) {
     baseLabelZoom: t.baseLabelZoom, polyPts: _llArr(t.polyPts), poliGuidePts: t.poliGuidePts ? _llArr(t.poliGuidePts) : null,
     linhas: (t.linhas || []).map(_plSer), linhasDecl: (t.linhasDecl || []).map(_plSer),
     direcaoManualPts: t.direcaoManualPts ? _llArr(t.direcaoManualPts) : null, direcaoManualBrg: t.direcaoManualBrg ?? null,
-    ativo: !!ativo
+    ativo: !!ativo, soLinhas: !!(t.polyLayer && t.polyLayer._soLinhas)
   };
 }
 function _projMontar() {
   const talhoes = talhoesArquivados.map(t => _projTalhaoSer(t, false));
   if(polyPts.length >= 3) talhoes.push(_projTalhaoSer({
     uid: null, cor: '#42a5f5', corLinha: corLinhaAtual, areaHa: areaHaAtual, spacing: spacingAtual, count: countLinhasAtual,
-    metrosLin: metrosLinAtual, baseLabelZoom, polyPts, poliGuidePts: poliGuidePtsAtual, linhas, linhasDecl
+    metrosLin: metrosLinAtual, baseLabelZoom, polyPts, poliGuidePts: poliGuidePtsAtual, linhas, linhasDecl, polyLayer
   }, true));
   const c = map.getCenter();
   return {
@@ -21963,6 +21992,7 @@ function _projRestaurarTalhao(d) {
   linhasOk.forEach((l, i) => { const pl = t.linhas[i]; if(pl) pl.setStyle({ color: l.c || t.corLinha, weight: l.w || 1.5, opacity: l.o ?? .95 }); });
   t.linhasDecl = (d.linhasDecl || []).filter(l => l.p && l.p.length >= 2).map(l => L.polyline(l.p, { color: l.c, weight: l.w || 2, opacity: l.o ?? .9 }).addTo(map));
   if(d.direcaoManualPts) { t.direcaoManualPts = _arrLL(d.direcaoManualPts).map(p => L.latLng(p.lat, p.lng)); t.direcaoManualBrg = d.direcaoManualBrg; try { _desenharSetaSentido(t); } catch(e) {} }
+  if(d.soLinhas) _marcarTalhaoSoLinhas(t);
   return t;
 }
 async function _projAplicar(dados) {
