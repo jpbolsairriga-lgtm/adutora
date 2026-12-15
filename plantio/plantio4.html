@@ -539,7 +539,7 @@ body.apresentacao-ativa #statusBarCad{display:none;}
 <div id="titlebar">
   <img src="logo-icone-64.png" alt="Agrolinhas" onerror="this.style.display='none'">
   <div class="tb-id">
-    <h1>Agrolinhas — Sistematização de Plantio <span id="verLabel">v6.10 · Ribbon</span><span id="dotAtualizacao" title="Nova versão disponível — clique pra ver" onclick="_cliqueDotAtualizacao()"></span></h1>
+    <h1>Agrolinhas — Sistematização de Plantio <span id="verLabel">v6.11 · Ribbon</span><span id="dotAtualizacao" title="Nova versão disponível — clique pra ver" onclick="_cliqueDotAtualizacao()"></span></h1>
     <div class="tb-sub">João Paulo de Oliveira · Eng. Agrônomo</div>
   </div>
   <div id="projArqLbl"></div>
@@ -12450,9 +12450,11 @@ async function importarTalhaoDxf(file) {
   try { texto = await file.text(); }
   catch(e) { setStatus('Não consegui ler o arquivo DXF.', 'err'); return; }
 
-  const { poligonos: poligonosUTM, linhas: linhasUTM } = _parseDXFFormas(texto);
+  const formasLidas = _parseDXFFormas(texto);
+  // v6.11: aceita DXF sem contorno fechado (ver _dxfResolverContornosAbertos)
+  const { poligonos: poligonosUTM, linhas: linhasUTM, contornoEstimado, fechadosAuto } = _dxfResolverContornosAbertos(formasLidas.poligonos, formasLidas.linhas);
   if(!poligonosUTM.length) {
-    setStatus('Nenhum contorno fechado encontrado no DXF (confira se é LWPOLYLINE/POLYLINE fechada — opção "Fechar"/"Close" no AutoCAD).', 'err');
+    setStatus('Não encontrei nenhuma polilinha/linha no DXF pra importar (confira se o desenho é LWPOLYLINE, POLYLINE ou LINE e se está na área de modelo).', 'err');
     return;
   }
   const converte = p => { const ll = _utmParaLatLng(p.x, p.y, zona, sul); return L.latLng(ll.lat, ll.lng); };
@@ -12475,12 +12477,112 @@ async function importarTalhaoDxf(file) {
   // v5.51: só usa o atalho de "1 polígono -> fica ATIVO, ainda editável ponto a ponto" (comportamento
   // de sempre) quando NÃO tem linha nenhuma junto — com linhas, precisa do talhão já ARQUIVADO (ver
   // _importarTalhoesELinhas) pra ter onde associar elas.
-  if(poligonos.length === 1 && !linhasLL.length) { _importarPoligonoUnicoAtivo(poligonos[0]); return; }
+  const avisoContorno = contornoEstimado
+    ? ' O DXF não tinha contorno fechado — usei o contorno externo das linhas (confira e ajuste os vértices se precisar).'
+    : (fechadosAuto ? ` ${fechadosAuto} contorno(s) estava(m) aberto(s) no DXF e foi(ram) fechado(s) automaticamente.` : '');
+  if(poligonos.length === 1 && !linhasLL.length) {
+    _importarPoligonoUnicoAtivo(poligonos[0]);
+    if(avisoContorno) setStatus(`Polígono importado: ${areaHa(poligonos[0]).toFixed(2)} ha.${avisoContorno}`, 'ok');
+    return;
+  }
 
   const { talhoes: importados, linhas: linhasImportadas } = _importarTalhoesELinhas(poligonos, linhasLL);
   if(!importados) { setStatus('Nenhum contorno válido encontrado no DXF.', 'err'); return; }
   const avisoLinhas = linhasImportadas ? `, ${linhasImportadas} linha(s) de plantio` : '';
-  setStatus(`${importados} talhão(ões) importado(s) do DXF${avisoLinhas} — selecione cada um pra desenhar a guia/linhas (ou editar as que já vieram).`, 'ok');
+  setStatus(`${importados} talhão(ões) importado(s) do DXF${avisoLinhas} — selecione cada um pra desenhar a guia/linhas (ou editar as que já vieram).${avisoContorno}`, 'ok');
+}
+
+// v6.11: pedido do usuário — "quero poder importar dxf sem polígono fechado". Antes, sem nenhuma
+// LWPOLYLINE/POLYLINE fechada o import parava com erro. Agora (coordenadas UTM, em metros):
+//  1) trechos abertos que se tocam nas pontas (polilinha explodida em LINEs, contorno desenhado em
+//     vários pedaços) são emendados — se a emenda fecha, vira contorno; se não, ficam como eram;
+//  2) polilinha aberta cujas pontas quase se encontram (folga ≤ 5% do comprimento, área > 100 m²) é
+//     fechada — é o contorno desenhado sem a opção "Fechar"; linha de plantio nunca cumpre isso;
+//  3) sem contorno nenhum: com uma única forma aberta, ela mesma vira o contorno; com várias (só
+//     linhas de plantio), o contorno é o casco convexo de todas e as linhas vão pra dentro dele.
+function _dxfResolverContornosAbertos(poligonos, linhas) {
+  poligonos = poligonos.slice();
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const comprimento = pts => { let s = 0; for(let i = 1; i < pts.length; i++) s += dist(pts[i - 1], pts[i]); return s; };
+  const areaAbs = pts => { let s = 0; for(let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; s += a.x * b.y - b.x * a.y; } return Math.abs(s) / 2; };
+  const TOL_EMENDA = 0.05; // m
+
+  // 1) emenda trechos pelas pontas (só quando o número de trechos é razoável)
+  let restantes = linhas.map(l => l.slice());
+  let fechadosAuto = 0;
+  if(restantes.length > 1 && restantes.length <= 20000) {
+    const chave = p => Math.round(p.x / TOL_EMENDA) + '|' + Math.round(p.y / TOL_EMENDA);
+    const porPonta = new Map();
+    restantes.forEach((l, idx) => {
+      [l[0], l[l.length - 1]].forEach(p => { const k = chave(p); if(!porPonta.has(k)) porPonta.set(k, []); porPonta.get(k).push(idx); });
+    });
+    const usado = new Array(restantes.length).fill(false);
+    const acharVizinho = (p, eu) => {
+      const lst = porPonta.get(chave(p)) || [];
+      return lst.find(j => j !== eu && !usado[j]);
+    };
+    const novas = [];
+    restantes.forEach((l, idx) => {
+      if(usado[idx]) return;
+      usado[idx] = true;
+      const pecas = [idx];
+      let cadeia = l.slice();
+      // cresce pela ponta final e depois pela inicial
+      for(let lado = 0; lado < 2; lado++) {
+        for(let guarda = 0; guarda < restantes.length; guarda++) {
+          const ponta = lado === 0 ? cadeia[cadeia.length - 1] : cadeia[0];
+          if(cadeia.length > 2 && dist(cadeia[0], cadeia[cadeia.length - 1]) <= TOL_EMENDA) break; // já fechou
+          const j = acharVizinho(ponta, -1);
+          if(j == null) break;
+          usado[j] = true; pecas.push(j);
+          let seg = restantes[j].slice();
+          if(lado === 0) {
+            if(dist(seg[0], ponta) > TOL_EMENDA * 2) seg.reverse();
+            cadeia = cadeia.concat(seg.slice(1));
+          } else {
+            if(dist(seg[seg.length - 1], ponta) > TOL_EMENDA * 2) seg.reverse();
+            cadeia = seg.slice(0, -1).concat(cadeia);
+          }
+        }
+      }
+      if(pecas.length > 1 && cadeia.length >= 4 && dist(cadeia[0], cadeia[cadeia.length - 1]) <= TOL_EMENDA * 2) {
+        poligonos.push(cadeia.slice(0, -1)); fechadosAuto++;
+      } else {
+        pecas.forEach(j => novas.push(restantes[j])); // emenda não fechou: devolve os trechos como eram
+      }
+    });
+    restantes = novas;
+  }
+
+  // 2) polilinha aberta com pontas quase se encontrando → contorno
+  const abertas = [];
+  restantes.forEach(l => {
+    if(l.length >= 3) {
+      const comp = comprimento(l);
+      const folga = dist(l[0], l[l.length - 1]);
+      const anel = folga <= TOL_EMENDA ? l.slice(0, -1) : l;
+      if(anel.length >= 3 && comp > 0 && folga <= comp * 0.05 && areaAbs(anel) > 100) { poligonos.push(anel); fechadosAuto++; return; }
+    }
+    abertas.push(l);
+  });
+
+  // 3) nenhum contorno: estima
+  let contornoEstimado = false;
+  if(!poligonos.length && abertas.length) {
+    if(abertas.length === 1) {
+      const l = abertas[0];
+      if(l.length >= 3 && areaAbs(l) > 1) return { poligonos: [l], linhas: [], contornoEstimado: false, fechadosAuto: fechadosAuto + 1 };
+    }
+    try {
+      const casco = turf.convex(turf.featureCollection(abertas.flat().map(p => turf.point([p.x, p.y]))));
+      if(casco) {
+        const anel = casco.geometry.coordinates[0].map(([x, y]) => ({ x, y }));
+        anel.pop(); // ponto de fechamento
+        if(anel.length >= 3) { poligonos.push(anel); contornoEstimado = true; }
+      }
+    } catch(e) {}
+  }
+  return { poligonos, linhas: abertas, contornoEstimado, fechadosAuto };
 }
 
 // Fluxo de sempre pra um único polígono importado: vira o polígono ATIVO (ainda não travado), pronto
