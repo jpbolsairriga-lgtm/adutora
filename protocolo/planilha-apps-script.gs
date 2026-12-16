@@ -14,6 +14,7 @@
  *    Na 1ª execução todos viram "Consultor", menos o código 01, que vira "Admin" (se ninguém for Admin ainda).
  *  - Aba "Andamento": histórico de situação de cada protocolo (Recebido → Em projeto → … → Venda fechada/Perdido).
  *    Cada mudança é uma linha nova (nunca apaga) — a situação atual é a última linha do número.
+ *  - (v5) O consultor também pode marcar a situação dos próprios protocolos (em "Modificar Existente"); Admin marca de todos.
  *  - Aba Protocolos ganhou as colunas Modalidade, Cultura e Sistema (preenchidas sozinhas para os já gravados).
  *
  * ARMAZENAMENTO (v2):
@@ -206,7 +207,7 @@ function rotear(p){
   try{
     garantirAbas();
     switch(p.acao){
-      case 'consultores': return {ok:true, versao:4, status:STATUS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
+      case 'consultores': return {ok:true, versao:5, status:STATUS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
       case 'lista':  autenticar(p); return {ok:true, protocolos: listar(cod(p))};
       case 'abrir':
         if(p.admCodigo){ autenticarPerfil(p, ['Admin']); return abrir(null, traduzir(p.numero), String(p.gz||'') === '1', p.rev); }
@@ -215,7 +216,12 @@ function rotear(p){
         if(p.admCodigo) autenticarPerfil(p, ['Admin']); else autenticar(p);
         return salvar(p, !!p.admCodigo);
       case 'painel': return painel(autenticarPerfil(p, ['Gestor','Admin']));
-      case 'status': return mudarStatus(p, autenticarPerfil(p, ['Admin']));
+      case 'status':
+        if(p.admCodigo) return mudarStatus(p, autenticarPerfil(p, ['Admin']));
+        { const c = autenticar(p), u = ultimaRevisao(linhas(), traduzir(p.numero));      // v5: consultor marca a situação dos SEUS protocolos
+          if(!u) throw new Error('Protocolo ' + p.numero + ' não encontrado');
+          if(u.codigo !== c.codigo) throw new Error('Este protocolo pertence a outro consultor');
+          return mudarStatus(p, c); }
     }
     return {ok:false, erro:'Ação inválida'};
   }catch(err){ return {ok:false, erro: String((err && err.message) || err)}; }

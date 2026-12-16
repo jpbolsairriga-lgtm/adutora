@@ -207,6 +207,12 @@ table.tb{width:100%;border-collapse:collapse;font-size:.82rem}
 .rv span{flex:1;color:var(--sub);min-width:150px}.rv .btn{padding:4px 8px;font-size:.75rem;text-decoration:none;color:var(--texto)}
 .stForm{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.stForm select,.stForm input{border:1px solid var(--borda);border-radius:8px;padding:6px 8px;font:inherit;font-size:.82rem}.stForm input{flex:1;min-width:140px}
 .hist{display:grid;gap:5px}.hist .avs{color:#9a4a00;font-size:.78rem;background:#fff4e5;border-radius:8px;padding:5px 8px}
+.acoes .btn.fin{padding:13px 22px;font-size:1rem;background:#2e7d32}.acoes .btn.fin:hover{background:#1b5e20}
+.hok{display:flex;align-items:center;gap:14px;background:#fff;border:1px solid #a5d6a7;border-left:5px solid #2e7d32;border-radius:14px;padding:12px 16px;margin-bottom:16px;flex-wrap:wrap}
+.hok .hrT{flex:1;min-width:220px;display:flex;flex-direction:column;gap:3px}.hok .hrT span{font-size:.85rem;color:var(--sub)}.hok code{font-family:inherit;font-weight:600;font-size:.86rem;background:#f5f8fa;border-radius:6px;padding:4px 8px;word-break:break-word}
+.hrasc .x,.hok .x{border:0;background:none;font-size:1.1rem;color:#90a0b0;cursor:pointer;padding:4px}
+.mlStB{border:1px solid var(--borda);background:#fff;border-radius:8px;padding:3px 8px;font-size:.74rem;cursor:pointer;color:var(--azul2);font-weight:700}
+.mlStF{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;padding-top:6px;border-top:1px dashed #dde4ea}.mlStF select,.mlStF input{border:1px solid var(--borda);border-radius:6px;padding:5px 7px;font:inherit;font-size:.8rem}.mlStF input{flex:1;min-width:120px}
 .mlIt .mlL{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .vista .btn.sec,.mlTop .btn.sec{margin-bottom:0;box-shadow:none;overflow:visible}
 @media(max-width:600px){.kpis{grid-template-columns:1fr 1fr}.kpi b{font-size:1.35rem}.graf{grid-template-columns:1fr}.vista{padding:14px 10px 24px}}
@@ -302,13 +308,17 @@ table.tb{width:100%;border-collapse:collapse;font-size:.82rem}
           <button class="btn sec" id="btnPreparar" title="Remove os KMLs de referência (guia) carregados no mapa. O croqui desenhado continua.">&#10003; Pronto para envio (sem guia)</button>
         </div>
         <div class="acoes">
-          <button class="btn pri" id="expZip">&#128230; Baixar pasta compactada (PDF + KML)</button>
+          <button class="btn pri fin" id="btnFinalizar" title="Registra na planilha, baixa a pasta compactada (PDF + KML) e volta para a tela inicial">&#10004; Finalizar e baixar</button>
+        </div>
+        <p class="dica" style="margin:0 0 6px">Outras opções (não fecham o protocolo):</p>
+        <div class="acoes">
+          <button class="btn sec" id="expZip">&#128230; Só baixar o ZIP</button>
           <button class="btn sec" id="expPdf">Só PDF</button>
           <button class="btn sec" id="expKml">Só KML</button>
           <button class="btn sec" id="expBkp" title="Arquivo pequeno com o protocolo completo (formulário + croqui + número). Reabre pelo botão Abrir…">&#128190; Backup leve</button>
         </div>
         <div id="status"></div>
-        <p class="dica">O arquivo .zip já vem com o nome do assunto e está pronto para anexar no e-mail para a engenharia.
+        <p class="dica"><b>Finalizar</b> registra o protocolo, baixa o .zip (nome = nº do protocolo) e volta para a tela inicial, onde o assunto do e-mail fica à mão para copiar.
           O KML abre direto no Google Earth e também pode ser reaberto aqui pelo botão <b>Abrir…</b> para continuar editando.</p>
       </div>
     </div>
@@ -356,10 +366,12 @@ table.tb{width:100%;border-collapse:collapse;font-size:.82rem}
    v1.14 2026-12-11 carreador/linha de plantio prolongados 10 m nas duas pontas; linha de plantio pede espaçamento entre
                     plantas também; campos de espaçamento saíram do protocolo
    v1.15 2026-12-15 Poço Artesiano (vazão m³/h obrigatória) + Tubo Poço Artesiano (verde) — só se conectam entre si
+   v1.17 2026-12-16 botão Finalizar (registra, baixa o ZIP e volta ao início com o assunto para copiar); arquivos com nome
+                    curto (nº + revisão); aviso "continuar" some ao finalizar e ganhou ✕; consultor marca a situação dos seus orçamentos
    v1.16 2026-12-16 antetela (Novo Projeto · Modificar Existente · Gestão · Gerenciar Arquivos); perfis Gestor/Admin;
                     painel de gestão (indicadores, gráficos, relatório PDF, CSV); arquivos de todos os consultores com
                     revisões, download, Drive e situação do protocolo (Recebido → … → Venda fechada/Perdido) */
-const APP_VERSION = 'v1.16';
+const APP_VERSION = 'v1.17';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -587,7 +599,9 @@ function assunto(){
   const d = (f.data||hoje()).split('-'); p.push(d[2]+d[1]+d[0].slice(2));
   return p.join(' - ');
 }
-const nomeArquivo = () => assunto().replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim();
+/* v1.17: arquivo com nome curto (nº + revisão) — o assunto completo estourava o limite de caminho do Windows ao extrair o .zip */
+const nomeArquivo = () => (numeroCompleto() || ('Protocolo ' + (proper(S.form.nome||'').split(' ').slice(0,3).join(' ') || 'sem nome') + ' ' + (S.form.data||hoje()).split('-').reverse().join('').replace(/^(\d{4})\d\d(\d\d)$/,'$1$2')))
+  .replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim();
 
 /* ======================= ABAS ======================= */
 document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>{
@@ -1623,10 +1637,20 @@ async function meusProtocolos(){
   let lista=[];
   const render=()=>{ const q=$('mlBusca').value.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
     const fil=lista.filter(p=>!q || [p.numero,p.cliente,p.propriedade,p.municipio].join(' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').includes(q));
-    $('mlLista').innerHTML = fil.length ? fil.map(p=>`<div class="mlIt" data-n="${esc(p.numero)}"><div class="mlL"><b>${esc(p.numero)}${p.rev?' R'+p.rev:''}</b>${p.status?stBadge(p.status):''}</div>
+    $('mlLista').innerHTML = fil.length ? fil.map(p=>`<div class="mlIt" data-n="${esc(p.numero)}"><div class="mlL"><b>${esc(p.numero)}${p.rev?' R'+p.rev:''}</b><span>${p.status?stBadge(p.status):''} ${p.status?`<button class="mlStB" data-n="${esc(p.numero)}" title="Atualizar a situação deste orçamento">Situação ▾</button>`:''}</span></div>
       <span>${esc(p.cliente||'—')} · ${esc(p.propriedade||'')}</span><small>${esc(p.municipio||'')}${p.area?' · '+esc(String(p.area).replace('.',','))+' ha':''} · ${esc(p.tipo||'')} · salvo em ${esc(p.salvo||'')}</small></div>`).join('')
       : '<p class="dica">Nenhum protocolo encontrado.</p>';
-    document.querySelectorAll('#mlLista .mlIt').forEach(d=>d.onclick=()=>abrirDaPlanilha($('mlCons').value, d.dataset.n)); };
+    document.querySelectorAll('#mlLista .mlIt').forEach(d=>d.onclick=e=>{ if(e.target.closest('.mlStF,.mlStB')) return; abrirDaPlanilha($('mlCons').value, d.dataset.n); });
+    document.querySelectorAll('#mlLista .mlStB').forEach(bt=>bt.onclick=()=>{ const it=bt.closest('.mlIt'), ex=it.querySelector('.mlStF'); if(ex){ ex.remove(); return; }
+      const p=lista.find(x=>x.numero===bt.dataset.n), st=PAINEL?.status||STATUS_PAD;
+      it.insertAdjacentHTML('beforeend', `<div class="mlStF"><select>${st.map(s=>`<option${s===p.status?' selected':''}>${esc(s)}</option>`).join('')}</select>
+        <input placeholder="Observação (opcional)"><button class="btn pri" style="padding:5px 10px;font-size:.78rem">Salvar</button></div>`);
+      const f=it.querySelector('.mlStF'), sv=f.querySelector('button');
+      sv.onclick=async()=>{ if(servidorV<5){ alert('Para o consultor marcar a situação, o script da planilha precisa ser atualizado (versão 5).'); return; }
+        sv.disabled=true; sv.textContent='Salvando…'; const codigo=$('mlCons').value;
+        try{ const j=await comPin(codigo, pin=>api({acao:'status', codigo, pin, numero:p.numero, status:f.querySelector('select').value, obs:f.querySelector('input').value.trim()}, true));
+          p.status=j.item.status; render(); }
+        catch(e){ alert('Não foi possível salvar a situação: '+e.message); sv.disabled=false; sv.textContent='Salvar'; } }; }); };
   const carregarLista=async()=>{ $('mlLista').innerHTML='<p class="dica">Carregando…</p>'; const codigo=$('mlCons').value;
     try{ lista=(await comPin(codigo, pin=>api({acao:'lista', codigo, pin}))).protocolos||[]; render(); }
     catch(e){ $('mlLista').innerHTML=`<p class="dica" style="color:var(--erro)">${esc(e.message)}</p>`; } };
@@ -1660,32 +1684,46 @@ function conferir(){
   const r=$('row_'+f[0].k); if(r){ r.scrollIntoView({behavior:'smooth', block:'center'}); setTimeout(()=>$('f_'+f[0].k)?.focus(),400); }
   return false;
 }
-async function exportar(modo){
-  if(!conferir()) return;
+async function exportar(modo){   // devolve {ok, registrado}
+  if(!conferir()) return {ok:false};
   if((S.ref||[]).length){
-    if(!confirm('Ainda há KML guia (referência) carregado no mapa.\n\nEle NÃO faz parte do envio. Clique OK para "Preparar para envio" (remover o guia) e continuar a exportação.')) return;
+    if(!confirm('Ainda há KML guia (referência) carregado no mapa.\n\nEle NÃO faz parte do envio. Clique OK para "Preparar para envio" (remover o guia) e continuar a exportação.')) return {ok:false};
     prepararEnvio(false);
   }
-  const st=$('status');
+  const st=$('status'); let registrado=!PLANILHA_URL;
   if(PLANILHA_URL){
     st.textContent='Registrando o protocolo na planilha…';
-    try{ await registrar(); }
-    catch(e){ if(!confirm(`Não foi possível registrar na planilha:\n${e.message}\n\nExportar mesmo assim, sem número de protocolo atualizado?`)){ st.textContent='Exportação cancelada.'; return; } }
+    try{ await registrar(); registrado=true; }
+    catch(e){ if(!confirm(`Não foi possível registrar na planilha:\n${e.message}\n\nExportar mesmo assim, sem número de protocolo atualizado?`)){ st.textContent='Exportação cancelada.'; return {ok:false}; } }
     atualizarEnvio();
   }
   const nome=nomeArquivo();
   try{
     st.textContent='Gerando…';
-    if(modo==='kml'){ baixar(new Blob([gerarKML()],{type:'application/vnd.google-earth.kml+xml'}), nome+'.kml'); st.textContent='KML gerado.'; return; }
+    if(modo==='kml'){ baixar(new Blob([gerarKML()],{type:'application/vnd.google-earth.kml+xml'}), nome+'.kml'); st.textContent='KML gerado.'; return {ok:true, registrado}; }
     if(!window.google?.maps?.geometry && S.items.length){ st.textContent='Carregando o mapa para calcular áreas e comprimentos…'; iniciarMapa(); await esperarMapa(); }
     st.textContent='Montando a imagem do croqui e o PDF…';
     const pdf=await gerarPDF();
-    if(modo==='pdf'){ baixar(pdf, nome+'.pdf'); st.textContent='PDF gerado.'; return; }
+    if(modo==='pdf'){ baixar(pdf, nome+'.pdf'); st.textContent='PDF gerado.'; return {ok:true, registrado}; }
     const z=new JSZip(); z.file(nome+'.pdf', pdf); z.file(nome+'.kml', gerarKML());
     baixar(await z.generateAsync({type:'blob', compression:'DEFLATE'}), nome+'.zip');
     st.innerHTML=`&#10003; <b>${esc(nome)}.zip</b> pronto — anexe no e-mail com o assunto acima.`;
-  }catch(e){ console.error(e); st.textContent='Erro ao exportar: '+e.message; }
+    return {ok:true, registrado, arquivo:nome+'.zip'};
+  }catch(e){ console.error(e); st.textContent='Erro ao exportar: '+e.message; return {ok:false}; }
 }
+/* v1.17: Finalizar = registra + baixa o ZIP + fecha o protocolo e volta à tela inicial (com o assunto para copiar) */
+let FINALIZADO=(()=>{ try{ return JSON.parse(sessionStorage.getItem('protocolo_bi_fin')||'null'); }catch(e){ return null; } })();
+async function finalizar(){
+  const b=$('btnFinalizar'); b.disabled=true;
+  try{
+    const r=await exportar('zip'); if(!r.ok) return;
+    if(!r.registrado){ alert('O arquivo foi baixado, mas o protocolo NÃO foi registrado na planilha.\n\nEle continua aberto — tente Finalizar de novo quando a conexão voltar.'); return; }
+    FINALIZADO={numero:numeroCompleto(), assunto:assunto(), arquivo:r.arquivo, cliente:S.form.nome||''};
+    try{ sessionStorage.setItem('protocolo_bi_fin', JSON.stringify(FINALIZADO)); }catch(e){}
+    novoProtocolo(); $('status').textContent=''; irPara('home');
+  } finally { b.disabled=false; }
+}
+$('btnFinalizar').onclick=finalizar;
 function esperarMapa(){ return new Promise(r=>{ const t=setInterval(()=>{ if(window.google?.maps?.geometry){clearInterval(t);r();} },200); setTimeout(()=>{clearInterval(t);r();},15000); }); }
 $('expBkp').onclick=async()=>{   // não exige campos obrigatórios: serve para nunca perder o trabalho
   const txt=JSON.stringify({...empacotar(), proto:S.proto||null});
@@ -1888,19 +1926,28 @@ function irPara(v){
   document.querySelectorAll('.vista').forEach(x=>x.scrollTop=0);
 }
 function renderHome(){
-  const el=$('hRasc');
-  if(!temRascunho()){ el.innerHTML=''; }
-  else{
+  const el=$('hRasc'); let h='';
+  if(FINALIZADO) h+=`<div class="hok"><div class="hrI">&#9989;</div><div class="hrT"><b>Protocolo ${esc(FINALIZADO.numero||'')} finalizado</b>
+      <span>Arquivo baixado: <b>${esc(FINALIZADO.arquivo||'')}</b> — anexe no e-mail para a engenharia com o assunto:</span><code>${esc(FINALIZADO.assunto)}</code></div>
+      <button class="btn pri" id="hCopiar">Copiar assunto</button><button class="x" id="hFinX" title="Fechar este aviso">&#10005;</button></div>`;
+  if(temRascunho()){
     const n=numeroCompleto(), reg=n && S.proto?.hash===hashDados();
-    el.innerHTML=`<div class="hrasc"><div class="hrI">&#9998;</div><div class="hrT"><b>Continuar de onde parou</b>
-      <span>${esc(S.form.nome||'(sem nome do cliente)')}${S.form.propriedade?' — '+esc(S.form.propriedade):''} · ${S.items.length} item(ns) no croqui${n?` · Nº ${esc(n)} ${reg?'(registrado)':'(com alterações)'}`:''}</span></div>
-      <button class="btn pri" id="hCont">Continuar &rsaquo;</button></div>`;
-    $('hCont').onclick=()=>irPara('app');
+    h+=`<div class="hrasc"><div class="hrI">&#9998;</div><div class="hrT"><b>${reg?'Protocolo aberto (já enviado, sem alterações)':'Continuar de onde parou'}</b>
+      <span>${esc(S.form.nome||'(sem nome do cliente)')}${S.form.propriedade?' — '+esc(S.form.propriedade):''} · ${S.items.length} item(ns) no croqui${n?` · Nº ${esc(n)} ${reg?'(registrado)':'(com alterações não enviadas)'}`:' · ainda não enviado'}</span></div>
+      <button class="btn pri" id="hCont">Continuar &rsaquo;</button><button class="x" id="hRascX" title="Fechar este protocolo">&#10005;</button></div>`;
   }
+  el.innerHTML=h;
+  if($('hCont')) $('hCont').onclick=()=>irPara('app');
+  if($('hRascX')) $('hRascX').onclick=()=>{ const n=numeroCompleto(), reg=n && S.proto?.hash===hashDados();
+    if(!reg && !confirm('Fechar este protocolo?\n\nEle tem dados que ainda não foram enviados e serão perdidos (faça um Backup leve antes se precisar).')) return;
+    novoProtocolo(); renderHome(); };
+  if($('hCopiar')) $('hCopiar').onclick=async e=>{ try{ await navigator.clipboard.writeText(FINALIZADO.assunto); e.target.textContent='Copiado ✓'; }catch(_){ prompt('Copie o assunto:', FINALIZADO.assunto); } };
+  if($('hFinX')) $('hFinX').onclick=()=>{ FINALIZADO=null; try{ sessionStorage.removeItem('protocolo_bi_fin'); }catch(e){} renderHome(); };
   $('hUser').innerHTML = ADM ? `Conectado na gestão como <b>${esc(ADM.nome)}</b> (${esc(ADM.perfil)}) · <a href="#" id="hSair">sair</a>` : '';
   if(ADM) $('hSair').onclick=e=>{ e.preventDefault(); sairAdm(); };
 }
 function hNovo(){
+  if(FINALIZADO){ FINALIZADO=null; try{ sessionStorage.removeItem('protocolo_bi_fin'); }catch(e){} }
   if(temRascunho()){
     const n=numeroCompleto(), reg=n && S.proto?.hash===hashDados();
     if(!confirm(`Começar um projeto novo?\n\nO protocolo que está aberto (${S.form.nome||'sem nome'}) será fechado.${reg?'\nEle continua guardado na planilha (Modificar Existente).':'\nExporte ou faça um Backup leve antes, se ainda precisar dele.'}`)) return;
