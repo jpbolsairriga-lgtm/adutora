@@ -340,8 +340,31 @@ input[type=number],select,input[type=text],input[type=password]{width:100%;backg
 <div id="modal3d" style="display:none;position:fixed;inset:0;background:#0d1b2a;z-index:10000;">
   <canvas id="canvas3d" style="width:100%;height:100%;display:block;"></canvas>
   <div id="m3d-inf" style="position:absolute;top:14px;left:14px;background:rgba(5,10,18,.72);color:#ffffffcc;font-size:11.5px;line-height:1.9;padding:10px 14px;border-radius:8px;border:1px solid rgba(255,215,0,.22);pointer-events:none;display:none;"></div>
-  <div style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);color:#ffffff44;font-size:10px;letter-spacing:.6px;pointer-events:none;">Arraste: rotacionar &nbsp;·&nbsp; Scroll: zoom &nbsp;·&nbsp; Botão direito: mover</div>
-  <button id="m3d-toggleAgua" onclick="toggleAgua3D()" style="position:absolute;top:14px;right:112px;background:rgba(255,255,255,.13);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:7px;padding:7px 16px;font-size:13px;font-weight:700;cursor:pointer;">💧 Ocultar Água</button>
+  <div style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);color:#ffffff44;font-size:10px;letter-spacing:.6px;pointer-events:none;">Arraste: girar (inclusive por baixo) &nbsp;·&nbsp; Scroll: zoom &nbsp;·&nbsp; Botão direito / Shift+arraste: mover &nbsp;·&nbsp; Setas: mover</div>
+  <style>
+    .b3d{background:rgba(255,255,255,.13);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:7px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;}
+    .b3d:hover{background:rgba(255,255,255,.22);}
+    .b3d.on{background:#00838f;border-color:#4dd0e1;}
+    #m3d-bar{position:absolute;top:14px;right:112px;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;max-width:calc(100% - 420px);}
+    #m3d-views{position:absolute;bottom:40px;right:14px;display:flex;flex-direction:column;gap:5px;align-items:stretch;background:rgba(5,10,18,.6);padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,.12);}
+    #m3d-leg{position:absolute;bottom:40px;left:14px;background:rgba(5,10,18,.72);color:#ffffffcc;font-size:11px;padding:8px 12px;border-radius:8px;display:none;line-height:1.7;}
+  </style>
+  <div id="m3d-bar">
+    <button class="b3d on" id="m3d-toggleAgua" onclick="toggleAgua3D()">💧 Água</button>
+    <button class="b3d" id="m3d-ghost" onclick="toggle3D('ghost')" title="Mostra a superfície do terreno natural (antes da obra) transparente por cima da escavação">🌱 Terreno original</button>
+    <button class="b3d" id="m3d-cores" onclick="toggle3D('cores')" title="Pinta a obra: vermelho = corte, azul = aterro (mais forte = mais profundo/alto)">🎨 Corte / aterro</button>
+    <button class="b3d" id="m3d-transp" onclick="toggle3D('transp')" title="Deixa o terreno em volta transparente para enxergar a escavação por baixo">👁 Terreno transparente</button>
+  </div>
+  <div id="m3d-views">
+    <div style="color:#ffffff99;font-size:10px;font-weight:700;letter-spacing:.06em;">VISTAS</div>
+    <button class="b3d" onclick="vista3D('persp')">🧭 Perspectiva</button>
+    <button class="b3d" onclick="vista3D('baixo')">⬆ Por baixo</button>
+    <button class="b3d" onclick="vista3D('topo')">⬇ Planta (topo)</button>
+    <button class="b3d" onclick="vista3D('lado')">↔ Lateral</button>
+    <div style="color:#ffffff99;font-size:10px;font-weight:700;letter-spacing:.06em;margin-top:4px;">EXAGERO VERTICAL <span id="m3d-exv">1,0×</span></div>
+    <input type="range" id="m3d-ex" min="1" max="5" step="0.5" value="1" oninput="exagero3D(this.value)">
+  </div>
+  <div id="m3d-leg"></div>
   <button onclick="fecharVista3D()" style="position:absolute;top:14px;right:14px;background:rgba(255,255,255,.13);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:7px;padding:7px 16px;font-size:13px;font-weight:700;cursor:pointer;">✕ Fechar</button>
 </div>
 
@@ -1464,21 +1487,43 @@ function gerarCortesSVG(){
 }
 
 // ── Vista 3D — Three.js WebGL (modal inline) ──────────────────────────────────
-let _3d_raf=null,_3d_renderer=null,_3d_waterMesh=null;
+let _3d_raf=null,_3d_renderer=null,_3d_waterMesh=null,_3d={};
 function fecharVista3D(){
   $('modal3d').style.display='none';
   if(_3d_raf){cancelAnimationFrame(_3d_raf);_3d_raf=null;}
   if(_3d_renderer){_3d_renderer.dispose();_3d_renderer=null;}
-  _3d_waterMesh=null;
+  _3d_waterMesh=null;_3d={};
   // Substituir canvas: dispose() perde o contexto WebGL; canvas novo garante contexto limpo
   const modal=$('modal3d'),old=$('canvas3d');
   if(old){const nc=document.createElement('canvas');nc.id='canvas3d';nc.style.cssText='width:100%;height:100%;display:block;';modal.replaceChild(nc,old);}
 }
-function toggleAgua3D(){
+function toggleAgua3D(forcar){
   if(!_3d_waterMesh)return;
-  _3d_waterMesh.visible=!_3d_waterMesh.visible;
-  const b=$('m3d-toggleAgua');
-  if(b)b.innerHTML=_3d_waterMesh.visible?'💧 Ocultar Água':'💧 Mostrar Água';
+  _3d_waterMesh.visible=(typeof forcar==='boolean')?forcar:!_3d_waterMesh.visible;
+  const b=$('m3d-toggleAgua');if(b)b.classList.toggle('on',_3d_waterMesh.visible);
+}
+function toggle3D(qual,forcar){
+  const s=_3d;if(!s.obra)return;
+  const v=(typeof forcar==='boolean')?forcar:!s[qual];s[qual]=v;
+  $('m3d-'+qual).classList.toggle('on',v);
+  if(qual==='ghost'){s.ghost3.visible=v;}
+  if(qual==='cores'){s.obra.material=v?s.matCor:s.matObra;$('m3d-leg').style.display=v?'block':'none';}
+  if(qual==='transp'){const m=s.matTerr;m.transparent=v;m.opacity=v?0.28:1;m.depthWrite=!v;m.needsUpdate=true;}
+}
+function vista3D(tipo){
+  const s=_3d;if(!s.cam)return;
+  const{cx,cy,span,zMid}=s,ex=s.G3.scale.y;
+  const tgt=new THREE.Vector3(cx,zMid*ex,-cy);
+  let pos;
+  if(tipo==='baixo'){pos=new THREE.Vector3(cx+span*0.55,zMid*ex-span*0.42,-cy+span*0.62);toggleAgua3D(false);toggle3D('transp',true);toggle3D('cores',true);}
+  else if(tipo==='topo')pos=new THREE.Vector3(cx+0.01,span*1.4,-cy+0.01);
+  else if(tipo==='lado'){pos=new THREE.Vector3(cx+span*1.15,zMid*ex+0.5,-cy);toggle3D('ghost',true);}
+  else pos=new THREE.Vector3(cx+span*0.55,span*0.5,-cy+span*0.68);
+  s.cam.position.copy(pos);s.ctl.target.copy(tgt);s.ctl.update();
+}
+function exagero3D(v){
+  v=+v;const s=_3d;if(!s.G3)return;
+  s.G3.scale.y=v;$('m3d-ex').value=v;$('m3d-exv').textContent=v.toFixed(1).replace('.',',')+'×';
 }
 function gerarVista3D(){
   if(!resultado||!terrModel){alert('Dimensione o reservatório primeiro.');return;}
@@ -1497,11 +1542,17 @@ function gerarVista3D(){
   rdr3.shadowMap.enabled=true;rdr3.shadowMap.type=THREE.PCFSoftShadowMap;
   rdr3.toneMapping=THREE.ACESFilmicToneMapping;rdr3.toneMappingExposure=0.95;rdr3.outputEncoding=THREE.sRGBEncoding;
   _3d_renderer=rdr3;
-  scene3.add(new THREE.AmbientLight(0xfff5e0,0.45));
+  scene3.add(new THREE.AmbientLight(0xfff5e0,0.38));
+  scene3.add(new THREE.HemisphereLight(0xdfe8ff,0x9a7a50,0.45)); // ilumina também a face de baixo
+  const below3=new THREE.DirectionalLight(0xffe6c0,0.45);below3.position.set(0.3,-1,0.4).normalize().multiplyScalar(800);scene3.add(below3);
   const sun3=new THREE.DirectionalLight(0xfffae8,1.7);sun3.castShadow=true;sun3.shadow.mapSize.set(2048,2048);sun3.shadow.bias=-0.0012;sun3.shadow.normalBias=0.6;
   const sc3=sun3.shadow.camera;sc3.near=10;sc3.far=7000;scene3.add(sun3);
   const fill3=new THREE.DirectionalLight(0x2040a0,0.22);fill3.position.set(-1,0.4,-1).normalize().multiplyScalar(600);scene3.add(fill3);
-  const ctl3=new THREE.OrbitControls(cam3,cv);ctl3.enableDamping=true;ctl3.dampingFactor=0.07;ctl3.minDistance=20;ctl3.maxDistance=9000;ctl3.maxPolarAngle=Math.PI*0.490;
+  const ctl3=new THREE.OrbitControls(cam3,cv);ctl3.enableDamping=true;ctl3.dampingFactor=0.07;ctl3.minDistance=2;ctl3.maxDistance=9000;
+  ctl3.minPolarAngle=0;ctl3.maxPolarAngle=Math.PI; // giro livre: dá pra olhar por baixo da obra
+  ctl3.screenSpacePanning=true;ctl3.rotateSpeed=0.8;ctl3.zoomSpeed=1.2;ctl3.keyPanSpeed=25;
+  if(ctl3.listenToKeyEvents)ctl3.listenToKeyEvents(window);
+  const G3=new THREE.Group();scene3.add(G3);
   const matObra=new THREE.MeshStandardMaterial({color:new THREE.Color(0xA87A44).convertSRGBToLinear(),roughness:.92,metalness:0,side:THREE.DoubleSide});
   const matTerr3=new THREE.MeshStandardMaterial({color:0x8fbf6a,roughness:1,metalness:0,side:THREE.DoubleSide});
   const matWater3=new THREE.MeshStandardMaterial({color:new THREE.Color(0x1f7fc6).convertSRGBToLinear(),roughness:.45,metalness:0,transparent:true,opacity:.78,side:THREE.DoubleSide});
@@ -1513,11 +1564,11 @@ function gerarVista3D(){
   const ringRef=simplifyRing(ringFromTurf(refPoly),0.03),seg=mkSeg(ringRef);
   const zz={zC:r.z_crista,zN:r.z_na,zF:r.z_fundo,Ti:p.Ti,Te:p.Te,Tc:p.Tc,a:p.BL*p.Ti,Lc:p.Lc};
   const z0=r.z_na; // eixo Y relativo ao NA
-  const pos=new Float32Array(nx*ny*3),uv=new Float32Array(nx*ny*2),obra=new Uint8Array(nx*ny);
+  const pos=new Float32Array(nx*ny*3),uv=new Float32Array(nx*ny*2),obra=new Uint8Array(nx*ny),tz=new Float32Array(nx*ny);
   const ext=Math.max(Wm,Hm)/2,bcx=x0+Wm/2,bcy=y0+Hm/2;
   for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
     const x=x0+i*step,y=y0+j*step,k=j*nx+i,Tv=elevXY(x,y),q=zProjeto(sdfPoint(seg,x,y)+r.shift,Tv,zz);
-    pos[k*3]=x;pos[k*3+1]=q.zd-z0;pos[k*3+2]=-y;obra[k]=q.obra?1:0;
+    pos[k*3]=x;pos[k*3+1]=q.zd-z0;pos[k*3+2]=-y;obra[k]=q.obra?1:0;tz[k]=Tv-z0;
     uv[k*2]=(x-(bcx-ext))/(2*ext);uv[k*2+1]=(y-(bcy-ext))/(2*ext);
   }
   const iObra=[],iTerr=[];
@@ -1526,17 +1577,34 @@ function gerarVista3D(){
     tgt.push(a,b,c,b,d,c);
   }
   const mkGeo=idx=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();return g;};
-  const mObra=new THREE.Mesh(mkGeo(iObra),matObra);mObra.castShadow=true;mObra.receiveShadow=true;scene3.add(mObra);
-  const mTerr=new THREE.Mesh(mkGeo(iTerr),matTerr3);mTerr.receiveShadow=true;scene3.add(mTerr);
+  const gObra=mkGeo(iObra);
+  // Cores por profundidade: vermelho = corte, azul = aterro (intensidade proporcional à altura)
+  const col=new Float32Array(nx*ny*3);let mxC=0.01,mxF=0.01;
+  for(let k=0;k<nx*ny;k++){const d=pos[k*3+1]-tz[k];if(-d>mxC)mxC=-d;if(d>mxF)mxF=d;}
+  const cBase=new THREE.Color(0xc9a46a).convertSRGBToLinear(),cCut=new THREE.Color(0xd32f2f).convertSRGBToLinear(),cFill=new THREE.Color(0x1e5fd6).convertSRGBToLinear(),cc=new THREE.Color();
+  for(let k=0;k<nx*ny;k++){const d=pos[k*3+1]-tz[k];
+    if(d<-0.05)cc.copy(cBase).lerp(cCut,Math.min(1,0.25+0.75*(-d)/mxC));else if(d>0.05)cc.copy(cBase).lerp(cFill,Math.min(1,0.25+0.75*d/mxF));else cc.copy(cBase);
+    col[k*3]=cc.r;col[k*3+1]=cc.g;col[k*3+2]=cc.b;}
+  gObra.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const matCor=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.9,metalness:0,side:THREE.DoubleSide});
+  const mObra=new THREE.Mesh(gObra,matObra);mObra.castShadow=true;mObra.receiveShadow=true;G3.add(mObra);
+  const mTerr=new THREE.Mesh(mkGeo(iTerr),matTerr3);mTerr.receiveShadow=true;G3.add(mTerr);
+  // Terreno original (antes da obra) sobre a área da obra — fantasma transparente
+  const pG=new Float32Array(nx*ny*3);for(let k=0;k<nx*ny;k++){pG[k*3]=pos[k*3];pG[k*3+1]=tz[k];pG[k*3+2]=pos[k*3+2];}
+  const gG=new THREE.BufferGeometry();gG.setAttribute('position',new THREE.BufferAttribute(pG,3));gG.setIndex(iObra);gG.computeVertexNormals();
+  const ghost3=new THREE.Group();
+  ghost3.add(new THREE.Mesh(gG,new THREE.MeshStandardMaterial({color:0x7cb342,transparent:true,opacity:.33,side:THREE.DoubleSide,depthWrite:false,roughness:1})));
+  ghost3.add(new THREE.Mesh(gG,new THREE.MeshBasicMaterial({color:0xc5e1a5,wireframe:true,transparent:true,opacity:.18,depthWrite:false})));
+  ghost3.visible=false;G3.add(ghost3);
+  $('m3d-leg').innerHTML='<b>Corte / aterro</b><br><span style="display:inline-block;width:46px;height:9px;background:linear-gradient(90deg,#c9a46a,#d32f2f);vertical-align:middle"></span> corte até <b>'+mxC.toFixed(2)+' m</b><br><span style="display:inline-block;width:46px;height:9px;background:linear-gradient(90deg,#c9a46a,#1e5fd6);vertical-align:middle"></span> aterro até <b>'+mxF.toFixed(2)+' m</b>';
 
   // Espelho d'água (polígono do NA triangulado — funciona também em formas côncavas)
   const naR=ringFromTurf(r.naPoly);
   const shp=new THREE.Shape(naR.map(q=>new THREE.Vector2(q.x,q.y)));
   const wg=new THREE.ShapeGeometry(shp);wg.rotateX(-Math.PI/2);wg.translate(0,0.03,0);
-  _3d_waterMesh=new THREE.Mesh(wg,matWater3);_3d_waterMesh.receiveShadow=true;scene3.add(_3d_waterMesh);
-  const _btnAgua=$('m3d-toggleAgua');if(_btnAgua)_btnAgua.innerHTML='💧 Ocultar Água';
+  _3d_waterMesh=new THREE.Mesh(wg,matWater3);_3d_waterMesh.receiveShadow=true;G3.add(_3d_waterMesh);
   // Linhas: crista (interna e externa) e pé do talude
-  const loop=(poly,yfn,hex)=>{if(!poly)return;const rr=ringFromTurf(poly);const pts=rr.map(q=>new THREE.Vector3(q.x,yfn(q)+0.05,-q.y));pts.push(pts[0].clone());scene3.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:hex})));};
+  const loop=(poly,yfn,hex)=>{if(!poly)return;const rr=ringFromTurf(poly);const pts=rr.map(q=>new THREE.Vector3(q.x,yfn(q)+0.05,-q.y));pts.push(pts[0].clone());G3.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:hex})));};
   loop(r.cristaBuf,()=>r.z_crista-z0,0xffd700);loop(r.cristaIntBuf,()=>r.z_crista-z0,0xffd700);
   loop(r.peExtBuf,q=>elevXY(q.x,q.y)-z0,0xa07830);
 
@@ -1562,6 +1630,9 @@ function gerarVista3D(){
   cam3.lookAt(bcx,-r.H*0.25,-bcy);ctl3.target.set(bcx,-r.H*0.25,-bcy);ctl3.update();
   sun3.position.set(bcx+span+200,span*1.1+200,-bcy+span*0.7+200);sun3.target.position.set(bcx,0,-bcy);scene3.add(sun3.target);
   sc3.left=-span*1.5;sc3.right=span*1.5;sc3.bottom=-span*1.5;sc3.top=span*1.5;sc3.updateProjectionMatrix();
+  _3d={G3,cam:cam3,ctl:ctl3,obra:mObra,matObra,matCor,matTerr:matTerr3,ghost3,cx:bcx,cy:bcy,span,zMid:(r.z_fundo-z0+zC)/2,ghost:false,cores:false,transp:false};
+  ['ghost','cores','transp'].forEach(k=>$('m3d-'+k).classList.remove('on'));$('m3d-toggleAgua').classList.add('on');
+  $('m3d-leg').style.display='none';$('m3d-ex').value=1;exagero3D(1);
   $('m3d-inf').style.display='block';
   $('m3d-inf').innerHTML='<b style="font-size:12.5px;letter-spacing:.4px">RESERVATÓRIO — VISTA 3D</b><br>'
     +'Vol. útil: <b>'+Math.round(r.Vutil_calc).toLocaleString('pt-BR')+' m³</b><br>'
