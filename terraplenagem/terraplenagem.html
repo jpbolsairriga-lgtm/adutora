@@ -124,7 +124,7 @@ input[type=number],select,input[type=text],input[type=password]{width:100%;backg
 
   <!-- 1. Espelho -->
   <div class="sec">
-    <div class="sec-title">1. Espelho d'Água (Contorno NA)</div>
+    <div class="sec-title">1. Contorno do Reservatório</div>
     <!-- Modo 1: desenhar no mapa -->
     <div id="secDesenho">
       <button class="btn btn-poly" id="btnPoly" onclick="iniciarPoligono()">◼ Desenhar Contorno</button>
@@ -137,11 +137,24 @@ input[type=number],select,input[type=text],input[type=password]{width:100%;backg
       <input type="file" id="kmlFileInput" accept=".kml,.kmz" style="display:none;" onchange="importarKML(this)">
       <button class="btn btn-clr" id="btnLimparKML" onclick="limparPoligono()" style="display:none;">✕ Limpar KML</button>
       <div id="kmlNome" style="display:none;margin-top:4px;font-size:10px;color:#81d4fa;padding:3px 6px;background:#0f3460;border-radius:4px;word-break:break-all;"></div>
+      <div id="kmlOpcoes" style="display:none;margin-top:5px;">
+        <label>Polígono do arquivo</label>
+        <select id="kmlPick" onchange="escolherPoligonoKML()"></select>
+        <label>Esse polígono representa</label>
+        <select id="kmlRole" onchange="atualizarRoleHint()">
+          <option value="toe">Pé externo do talude (limite total da obra)</option>
+          <option value="crExt">Crista — borda externa</option>
+          <option value="crInt">Crista — borda interna</option>
+          <option value="na">Espelho d'água (NA máximo)</option>
+          <option value="fundo">Fundo do reservatório</option>
+        </select>
+        <div id="roleHint" style="font-size:9.5px;color:#78909c;margin:-3px 0 2px;line-height:1.45;"></div>
+      </div>
     </div>
     <!-- Info comum -->
     <div id="polyInfo" style="display:none;margin-top:5px;background:#0f3460;border-radius:4px;padding:5px 9px;font-size:11px;">
       <div style="display:flex;justify-content:space-between;margin-bottom:2px;">
-        <span style="color:#78909c;">Área espelho:</span>
+        <span style="color:#78909c;">Área do polígono:</span>
         <span id="iPolyArea" style="color:#e2b96e;font-weight:700;">—</span>
       </div>
       <div style="display:flex;justify-content:space-between;">
@@ -162,7 +175,7 @@ input[type=number],select,input[type=text],input[type=password]{width:100%;backg
     </div>
     <!-- Modo 2: profundidade H como entrada, volume é saída -->
     <div id="secHdireto" style="display:none;">
-      <label>Profundidade H (m) <span style="color:#546e7a;font-size:9px;">altura útil de escavação</span></label>
+      <label>Profundidade H (m) <span style="color:#546e7a;font-size:9px;">do NA máximo até o fundo</span></label>
       <input type="number" id="pHdireto" value="3.0" min="0.5" max="30" step="0.1">
     </div>
     <label>Altura morta — h<sub>m</sub> (m) <small style="color:#607080;">(lâmina não captável no fundo)</small></label>
@@ -170,49 +183,91 @@ input[type=number],select,input[type=text],input[type=password]{width:100%;backg
     <div class="divider"></div>
     <label>Talude interno — Ti (H : 1V)</label>
     <input type="number" id="pTi" value="3" min="0.5" max="10" step="0.5">
-    <label>Talude externo — Te (H : 1V)</label>
-    <input type="number" id="pTe" value="1.5" min="0.5" max="10" step="0.5">
+    <div class="row2">
+      <div>
+        <label>Talude ext. aterro Te</label>
+        <input type="number" id="pTe" value="1.5" min="0.5" max="10" step="0.5">
+      </div>
+      <div>
+        <label>Talude ext. corte Tc</label>
+        <input type="number" id="pTc" value="1.5" min="0.5" max="10" step="0.5" title="Inclinação (H:1V) do talude externo onde o terreno fica acima da crista">
+      </div>
+    </div>
     <label>Largura da crista (m)</label>
     <input type="number" id="pLc" value="5" min="1" max="20" step="0.5">
     <label>Borda livre (m)</label>
     <input type="number" id="pBL" value="0.5" min="0.1" max="3" step="0.1">
     <div class="divider"></div>
-    <label>Ajuste de cota NA (m) <span style="color:#546e7a;font-size:9px;">0 = NA na cota mais alta do perímetro</span></label>
-    <input type="number" id="pNaAbove" value="0" min="-5" max="20" step="0.1">
+    <label>Cota do reservatório</label>
+    <select id="pCotaModo" onchange="atualizarCotaModo()">
+      <option value="eq" selected>⚖ Equalizar corte × aterro (recomendado)</option>
+      <option value="crista">Informar a cota da crista</option>
+      <option value="max">NA na cota mais alta do terreno (antigo)</option>
+    </select>
+    <div style="font-size:9.5px;color:#78909c;margin:-3px 0 5px;line-height:1.45;">Equalizar sobe ou desce o reservatório inteiro (mesma profundidade) até a terra escavada fechar o aterro dos taludes — cava e levanta a parede com a própria terra.</div>
+    <div id="rowCrista" style="display:none;">
+      <label>Cota da crista (m)</label>
+      <input type="number" id="pCrista" value="" step="0.01" placeholder="ex.: 997.70">
+    </div>
+    <div id="rowNaAbove" style="display:none;">
+      <label>Ajuste de cota NA (m) <span style="color:#546e7a;font-size:9px;">0 = NA na cota mais alta</span></label>
+      <input type="number" id="pNaAbove" value="0" min="-5" max="20" step="0.1">
+    </div>
     <div class="divider"></div>
     <div class="row2">
       <div>
-        <label>Empolamento Fe</label>
-        <input type="number" id="pFe" value="1.40" min="1" max="2" step="0.05">
+        <label title="Volume de corte (no corte, in situ) necessário para 1 m³ de aterro compactado">Fator corte/aterro</label>
+        <input type="number" id="pFc" value="1.30" min="1" max="2" step="0.01" title="m³ de corte (in situ) para cada m³ de aterro compactado. Típico 1,15–1,40">
       </div>
       <div>
-        <label>Compactação FC</label>
-        <input type="number" id="pFc" value="1.30" min="1" max="2" step="0.05">
+        <label title="Empolamento: volume solto no caminhão ÷ volume no corte">Empolamento Fe</label>
+        <input type="number" id="pFe" value="1.25" min="1" max="2" step="0.05">
       </div>
     </div>
     <div class="divider"></div>
     <div class="row2">
       <div>
         <label>Esp. limpeza (m)</label>
-        <input type="number" id="pHlimp" value="0.20" min="0.05" max="1" step="0.05">
+        <input type="number" id="pHlimp" value="0.20" min="0" max="1" step="0.05">
       </div>
       <div>
         <label>V caminhão (m³)</label>
         <input type="number" id="pCaminhao" value="10" min="1" max="100" step="1">
       </div>
     </div>
+    <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="pLimpBal" style="width:auto;margin:0;"> Descontar a limpeza no balanço <span style="color:#546e7a;font-size:9px;">(solo vegetal não vira aterro)</span></label>
+    <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:4px;"><input type="checkbox" id="pCoOn" style="width:auto;margin:0;" onchange="$('rowCo').style.display=this.checked?'flex':'none'"> Trincheira de vedação (cut-off)</label>
+    <div id="rowCo" class="row2" style="display:none;gap:5px;">
+      <div><label>Topo (m)</label><input type="number" id="pCoBt" value="5" min="0.5" step="0.5"></div>
+      <div><label>Base (m)</label><input type="number" id="pCoBb" value="4" min="0.5" step="0.5"></div>
+      <div><label>Prof. (m)</label><input type="number" id="pCoH" value="1.2" min="0.2" step="0.1"></div>
+    </div>
   </div>
 
   <!-- 3. Grade -->
   <div class="sec">
-    <div class="sec-title">3. Grade de Elevação</div>
-    <select id="pGrid">
-      <option value="20">20 × 20 (rápido)</option>
-      <option value="25" selected>25 × 25 (padrão)</option>
-      <option value="30">30 × 30 (detalhado)</option>
-      <option value="40">40 × 40 (fino)</option>
+    <div class="sec-title">3. Topografia do Terreno</div>
+    <select id="pTopo" onchange="atualizarTopoModo()">
+      <option value="google" selected>Google Elevation (automático)</option>
+      <option value="arquivo">Levantamento topográfico (DXF / CSV)</option>
     </select>
-    <div id="gridInfo" style="margin-top:4px;font-size:10px;color:#78909c;">Desenhe o polígono para ver estimativa</div>
+    <div id="secTopoGoogle">
+      <label>Pontos de elevação</label>
+      <select id="pGrid">
+        <option value="30">30 × 30 (rápido)</option>
+        <option value="40">40 × 40</option>
+        <option value="50" selected>50 × 50 (padrão)</option>
+        <option value="70">70 × 70 (fino)</option>
+      </select>
+      <div id="gridInfo" style="margin-top:4px;font-size:10px;color:#78909c;">Desenhe o polígono para ver estimativa</div>
+    </div>
+    <div id="secTopoArq" style="display:none;">
+      <button class="btn btn-poly" onclick="document.getElementById('topoFileInput').click()">📂 Abrir levantamento</button>
+      <input type="file" id="topoFileInput" accept=".dxf,.csv,.txt" style="display:none;" onchange="importarTopo(this)">
+      <div style="display:flex;align-items:center;gap:6px;margin-top:4px;"><label style="margin:0;white-space:nowrap;">Fuso UTM</label><input type="number" id="pUtmZona" placeholder="auto" min="18" max="25" style="margin:0;"></div>
+      <div id="topoInfo" style="display:none;margin-top:4px;font-size:10px;color:#fff59d;padding:3px 6px;background:#0f3460;border-radius:4px;word-break:break-all;"></div>
+      <div style="font-size:9.5px;color:#78909c;margin-top:4px;line-height:1.45;">DXF com curvas de nível / pontos cotados (no AutoCAD: Salvar como → DXF) ou CSV/TXT de pontos (N, E, Cota). Coordenadas UTM SIRGAS 2000 — fuso detectado pela posição do contorno.</div>
+    </div>
   </div>
 
   <!-- Dimensionar -->
@@ -412,7 +467,6 @@ let modo='idle';
 let calcMode=1;
 let polyPts=[],polyMarkers=[],polyLayer=null,polyTempLine=null,rubberLine=null;
 let turfPoly=null;
-let gridCells=[],perimCells=[];
 let resultado=null;
 let overlayLayers=[];
 let corteMarkers=[],corteLines=[];
@@ -458,7 +512,7 @@ function addPolyPt(ll){
   const mk=L.marker(ll,{icon:mkIcon(),draggable:true}).addTo(map);
   const i=polyPts.length-1;
   mk.on('drag',()=>{polyPts[i]={lat:mk.getLatLng().lat,lng:mk.getLatLng().lng};updatePolyDisplay();});
-  mk.on('dragend',()=>buildTurfPoly());
+  mk.on('dragend',()=>{if(modo!=='poly'&&calcMode===1&&polyMarkers.length>=3){definirReferencia(polyMarkers.map(m=>({lat:m.getLatLng().lat,lng:m.getLatLng().lng})));setStatus('Contorno editado — clique em Dimensionar.','info');}else buildTurfPoly();});
   polyMarkers.push(mk);updatePolyDisplay();
   if(prev){
     const seg=geoDistM(prev.lat,prev.lng,ll.lat,ll.lng);
@@ -488,50 +542,82 @@ function setCalcMode(m){
 }
 
 // ── Importar KML ───────────────────────────────────────────────────────────────
-function parseKMLPoly(text){
-  // Tenta encontrar a primeira sequência <coordinates>
-  const match=text.match(/<coordinates[^>]*>([\s\S]*?)<\/coordinates>/i);
-  if(!match)return null;
-  const raw=match[1].trim();
-  const pts=raw.split(/\s+/).filter(s=>s.includes(',')).map(s=>{
-    const parts=s.split(',');
-    const lng=parseFloat(parts[0]),lat=parseFloat(parts[1]);
-    return(isFinite(lng)&&isFinite(lat))?{lat,lng}:null;
-  }).filter(Boolean);
-  if(pts.length<3)return null;
-  // Remove ponto de fechamento duplicado se houver
-  const last=pts[pts.length-1];
-  if(Math.abs(pts[0].lat-last.lat)<1e-9&&Math.abs(pts[0].lng-last.lng)<1e-9)pts.pop();
-  return pts.length>=3?pts:null;
+// Lê TODOS os polígonos/linhas do KML (o topógrafo costuma mandar pé, crista e fundo juntos)
+let kmlPolys=[];
+function parseKMLPolys(text){
+  const out=[];
+  const pms=text.match(/<Placemark[\s\S]*?<\/Placemark>/gi)||[text];
+  pms.forEach((pm,ix)=>{
+    const nm=(pm.match(/<name[^>]*>([\s\S]*?)<\/name>/i)||[])[1];
+    const cs=pm.match(/<coordinates[^>]*>([\s\S]*?)<\/coordinates>/i);if(!cs)return;
+    const pts=cs[1].trim().split(/\s+/).filter(s=>s.includes(',')).map(s=>{const q=s.split(',');const lng=parseFloat(q[0]),lat=parseFloat(q[1]);return(isFinite(lng)&&isFinite(lat))?{lat,lng}:null;}).filter(Boolean);
+    if(pts.length<3)return;
+    const last=pts[pts.length-1];
+    if(Math.abs(pts[0].lat-last.lat)<1e-9&&Math.abs(pts[0].lng-last.lng)<1e-9)pts.pop();
+    if(pts.length<3)return;
+    const nome=(nm||('Polígono '+(ix+1))).replace(/<!\[CDATA\[|\]\]>/g,'').trim();
+    const cc=pts.map(p=>[p.lng,p.lat]);cc.push(cc[0]);
+    let area=0;try{area=turf.area(turf.polygon([cc]));}catch(e){}
+    out.push({nome,pts,area});
+  });
+  return out;
 }
+function parseKMLPoly(text){const a=parseKMLPolys(text);return a.length?a[0].pts:null;}
 
+function definirReferencia(pts){
+  polyPts=pts.slice();
+  buildTurfPoly();
+  refPoly=turfPoly?JSON.parse(JSON.stringify(turfPoly)):null;
+  if(polyLayer){polyLayer.remove();polyLayer=null;}
+  if(!refPoly)return false;
+  polyLayer=L.polygon(polyPts,{color:'#29b6f6',fillColor:'#64b5f6',fillOpacity:.25,weight:2}).addTo(map);
+  $('polyInfo').style.display='block';
+  const A=turf.area(refPoly);
+  $('iPolyArea').textContent=(A/10000).toFixed(2)+' ha ('+fmt(A)+' m²)';
+  $('iPolyPerim').textContent=fmt(polyPerimM(refPoly))+' m';
+  resultado=null;$('secRes').style.display='none';limparOverlays();limparCorteMarkers();
+  $('btnDim').disabled=false;atualizarGridInfo();
+  return true;
+}
 function importarKML(input){
   const file=input.files[0];
   if(!file)return;
   const reader=new FileReader();
   reader.onload=e=>{
-    const pts=parseKMLPoly(e.target.result);
-    if(!pts){setStatus('KML inválido ou sem polígono encontrado.','err');return;}
-    // Limpa estado anterior
+    kmlPolys=parseKMLPolys(e.target.result);
+    input.value='';
+    if(!kmlPolys.length){setStatus('KML inválido ou sem polígono encontrado.','err');return;}
     polyMarkers.forEach(m=>m.remove());polyMarkers=[];
-    if(polyLayer){polyLayer.remove();polyLayer=null;}
-    polyPts=pts;
-    buildTurfPoly();
-    if(!turfPoly){setStatus('Polígono KML inválido (menos de 3 pontos).','err');return;}
-    polyLayer=L.polygon(polyPts,{color:'#29b6f6',fillColor:'#64b5f6',fillOpacity:.25,weight:2}).addTo(map);
-    map.fitBounds(polyLayer.getBounds(),{padding:[30,30]});
+    // Padrão: o maior polígono (normalmente o limite/pé do talude)
+    let iMax=0;kmlPolys.forEach((k,i)=>{if(k.area>kmlPolys[iMax].area)iMax=i;});
+    const sel=$('kmlPick');
+    sel.innerHTML=kmlPolys.map((k,i)=>`<option value="${i}">${k.nome.replace(/</g,'&lt;')} — ${fmt(k.area)} m²</option>`).join('');
+    sel.value=iMax;
+    $('kmlOpcoes').style.display='block';
     $('btnLimparKML').style.display='flex';
     $('kmlNome').style.display='block';
-    $('kmlNome').textContent='📄 '+file.name+' — '+pts.length+' vértices';
-    $('polyInfo').style.display='block';
-    const ha=(turf.area(turfPoly)/10000).toFixed(2);
-    $('iPolyArea').textContent=ha+' ha ('+fmt(turf.area(turfPoly))+' m²)';
-    $('btnDim').disabled=false;atualizarGridInfo();
-    setStatus('KML carregado ('+pts.length+' vértices). Ajuste os parâmetros e clique em Dimensionar.','ok');
-    // Reseta o input para permitir reimportar o mesmo arquivo
-    input.value='';
+    $('kmlNome').textContent='📄 '+file.name+' — '+kmlPolys.length+' polígono(s)';
+    escolherPoligonoKML();
+    if(polyLayer)map.fitBounds(polyLayer.getBounds(),{padding:[30,30]});
   };
   reader.readAsText(file);
+}
+function escolherPoligonoKML(){
+  const k=kmlPolys[+$('kmlPick').value];if(!k)return;
+  if(!definirReferencia(k.pts)){setStatus('Polígono KML inválido.','err');return;}
+  atualizarRoleHint();
+  setStatus('KML: "'+k.nome+'" ('+k.pts.length+' vértices). Confira o que o polígono representa, ajuste os parâmetros e clique em Dimensionar.','ok');
+}
+function atualizarRoleHint(){
+  const h=$('roleHint');if(!h)return;
+  const v=$('kmlRole').value;
+  h.innerHTML={
+    toe:'O pé varia com o terreno: a app acha a crista que faz a área ocupada bater com o KML. Se tiver o KML do fundo ou da crista, prefira — a geometria fica exata.',
+    crExt:'Borda de fora da crista (antes do talude externo).',
+    crInt:'Borda de dentro da crista (topo do talude interno).',
+    na:'Contorno da água no nível máximo.',
+    fundo:'Contorno do fundo — com H e Ti a app reconstrói os taludes exatamente como no projeto.'
+  }[v]||'';
 }
 
 function fecharPoligono(){
@@ -540,14 +626,9 @@ function fecharPoligono(){
   cleanRubber();
   modo='idle';map.getContainer().style.cursor='';
   $('btnPoly').style.background='#1565c0';$('btnFechar').style.display='none';
-  polyPts=polyMarkers.map(m=>({lat:m.getLatLng().lat,lng:m.getLatLng().lng}));
-  if(polyLayer){polyLayer.remove();polyLayer=null;}
-  polyLayer=L.polygon(polyPts,{color:'#29b6f6',fillColor:'#64b5f6',fillOpacity:.25,weight:2}).addTo(map);
-  buildTurfPoly();
-  $('btnLimparPoly').style.display='flex';$('polyInfo').style.display='block';
-  const ha=(turf.area(turfPoly)/10000).toFixed(2);
-  $('iPolyArea').textContent=ha+' ha ('+fmt(turf.area(turfPoly))+' m²)';
-  $('btnDim').disabled=false;atualizarGridInfo();
+  const pts=polyMarkers.map(m=>({lat:m.getLatLng().lat,lng:m.getLatLng().lng}));
+  if(!definirReferencia(pts)){setStatus('Contorno inválido.','err');return;}
+  $('btnLimparPoly').style.display='flex';
   setStatus('Contorno fechado. Defina os parâmetros e clique em Dimensionar.','ok');
 }
 function limparPoligono(){
@@ -555,13 +636,14 @@ function limparPoligono(){
   polyMarkers.forEach(m=>m.remove());polyMarkers=[];polyPts=[];
   if(polyLayer){polyLayer.remove();polyLayer=null;}
   if(polyTempLine){polyTempLine.remove();polyTempLine=null;}
-  turfPoly=null;
+  turfPoly=null;refPoly=null;kmlPolys=[];
   $('btnLimparPoly').style.display='none';
   $('btnLimparKML').style.display='none';
   $('polyInfo').style.display='none';
   $('kmlNome').style.display='none';
+  $('kmlOpcoes').style.display='none';
   $('btnDim').disabled=true;$('secRes').style.display='none';$('secPDF').style.display='none';
-  gridCells=[];perimCells=[];resultado=null;
+  resultado=null;
   limparOverlays();limparCorteMarkers();
   $('mapLegend').style.display='none';
   document.getElementById('northArrow').style.display='none';
@@ -574,10 +656,9 @@ function buildTurfPoly(){
   try{turfPoly=turf.polygon([coords]);turf.rewind(turfPoly,{mutate:true});}catch(e){turfPoly=null;}
 }
 function atualizarGridInfo(){
-  if(!turfPoly){$('gridInfo').textContent='Desenhe o polígono para ver estimativa';return;}
-  const N=parseInt($('pGrid').value)||25;
-  const approx=Math.round(N*N*0.78)+60;
-  $('gridInfo').textContent=`~${approx} pontos de elevação · ${Math.ceil(approx/500)} requisição(ões) API`;
+  const N=parseInt($('pGrid').value)||50;
+  const n=N*N;
+  $('gridInfo').textContent=`~${fmt(n)} pontos sobre a área da obra (com folga) · ${Math.ceil(n/500)} requisição(ões) API · reaproveitados ao recalcular`;
 }
 $('pGrid').addEventListener('change',atualizarGridInfo);
 
@@ -607,413 +688,529 @@ map.on('mousemove',e=>{
   }else if(rubberLine||$('drawTip').style.display==='block'){cleanRubber();}
 });
 
-// ── Elevações ─────────────────────────────────────────────────────────────────
+// ── Projeção local (metros) ───────────────────────────────────────────────────
+// Todo o cálculo de terraplenagem é feito num plano local (x=leste, y=norte, em metros)
+// centrado no polígono de referência — precisão < 0,1% em obras de até alguns km.
+let LP=null;
+function mkProj(lat0,lng0){const f=lat0*Math.PI/180;return{lat0,lng0,mLat:111132.954-559.822*Math.cos(2*f)+1.175*Math.cos(4*f),mLng:111412.84*Math.cos(f)-93.5*Math.cos(3*f)};}
+function toXY(lat,lng){return{x:(lng-LP.lng0)*LP.mLng,y:(lat-LP.lat0)*LP.mLat};}
+function toLL(x,y){return{lat:LP.lat0+y/LP.mLat,lng:LP.lng0+x/LP.mLng};}
+
+// ── Modelo digital do terreno (grade regular, interpolação bilinear) ─────────
+let terrModel=null;   // {key,src,x0,y0,dx,nx,ny,z:Float64Array}
+let topoPts=null;     // levantamento importado: [{lat,lng,z}]
+let topoNome='';
+let refPoly=null;     // polígono de entrada (desenhado ou KML) — NUNCA é alterado pelo cálculo
+function elevXY(x,y){
+  const T=terrModel;
+  let fx=(x-T.x0)/T.dx,fy=(y-T.y0)/T.dx;
+  fx=fx<0?0:(fx>T.nx-1.000001?T.nx-1.000001:fx);
+  fy=fy<0?0:(fy>T.ny-1.000001?T.ny-1.000001:fy);
+  const i=fx|0,j=fy|0,u=fx-i,v=fy-j,n=T.nx,z=T.z,k=j*n+i;
+  return z[k]*(1-u)*(1-v)+z[k+1]*u*(1-v)+z[k+n]*(1-u)*v+z[k+n+1]*u*v;
+}
+function elevAt(lat,lng){const p=toXY(lat,lng);return elevXY(p.x,p.y);}
+
 async function fetchElevations(points){
-  if(!window.google||!window.google.maps)throw new Error('Chave Google Maps API necessária para buscar elevações.');
+  if(!window.google||!window.google.maps)throw new Error('Chave Google Maps API necessária para buscar elevações (ou importe o levantamento topográfico).');
   const elevator=new google.maps.ElevationService();
   const BATCH=500,elevs=new Array(points.length).fill(null);
   for(let i=0;i<points.length;i+=BATCH){
     const batch=points.slice(i,i+BATCH);
     const locs=batch.map(p=>new google.maps.LatLng(p.lat,p.lng));
     await new Promise((res,rej)=>{elevator.getElevationForLocations({locations:locs},(results,status)=>{if(status!=='OK'||!results){rej(new Error('Elevation API: '+status));return;}results.forEach((r,j)=>{elevs[i+j]=r.elevation;});res();});});
+    setStatus(`Buscando elevações… ${Math.min(i+BATCH,points.length)}/${points.length}`,'info');
   }
   return elevs;
 }
 
-function buildSamplePoints(N){
-  if(!turfPoly)return{inside:[],perim:[]};
-  const bbox=turf.bbox(turfPoly);
-  const latMin=bbox[1],latMax=bbox[3],lngMin=bbox[0],lngMax=bbox[2];
-  const dLat=(latMax-latMin)/(N-1),dLng=(lngMax-lngMin)/(N-1);
-  const inside=[];
-  for(let r=0;r<N;r++){for(let c=0;c<N;c++){const lat=latMin+r*dLat,lng=lngMin+c*dLng;if(turf.booleanPointInPolygon(turf.point([lng,lat]),turfPoly))inside.push({lat,lng});}}
-  const NPERIM=60,perim=[];
-  const line=turf.polygonToLine(turfPoly);
-  const totalLen=turf.length(line,{units:'kilometers'});
-  for(let i=0;i<NPERIM;i++){const d=totalLen*i/NPERIM;const pt=turf.along(line,d,{units:'kilometers'});perim.push({lat:pt.geometry.coordinates[1],lng:pt.geometry.coordinates[0]});}
-  return{inside,perim};
+// Terreno a partir do Google: grade N×N sobre a área de trabalho (com cache — redimensionar
+// ou equalizar não gasta nova requisição se a área não mudou)
+async function terrenoGoogle(bb,N){
+  const key='g|'+N+'|'+bb.map(v=>v.toFixed(1)).join(',')+'|'+LP.lat0.toFixed(7)+','+LP.lng0.toFixed(7);
+  if(terrModel&&terrModel.key===key)return;
+  const W=bb[2]-bb[0],Hh=bb[3]-bb[1],dx=Math.max(W,Hh)/(N-1);
+  const nx=Math.max(2,Math.ceil(W/dx)+1),ny=Math.max(2,Math.ceil(Hh/dx)+1);
+  const pts=[];
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)pts.push(toLL(bb[0]+i*dx,bb[1]+j*dx));
+  setStatus(`Buscando ${pts.length} elevações…`,'info');
+  const el=await fetchElevations(pts);
+  terrModel={key,src:'Google Elevation',x0:bb[0],y0:bb[1],dx,nx,ny,z:Float64Array.from(el,v=>v??0)};
 }
 
-// ── Algoritmos ────────────────────────────────────────────────────────────────
+// Terreno a partir do levantamento importado: TIN (Delaunay) rasterizado numa grade fina
+async function carregarDelaunay(){
+  if(window.d3&&window.d3.Delaunay)return;
+  await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/d3-delaunay@6/dist/d3-delaunay.min.js';s.onload=res;s.onerror=()=>rej(new Error('Falha ao carregar d3-delaunay (sem internet?)'));document.head.appendChild(s);});
+}
+async function terrenoLevantamento(bb){
+  const key='t|'+topoNome+'|'+topoPts.length+'|'+bb.map(v=>v.toFixed(1)).join(',')+'|'+LP.lat0.toFixed(7)+','+LP.lng0.toFixed(7);
+  if(terrModel&&terrModel.key===key)return;
+  await carregarDelaunay();
+  const P=topoPts.map(p=>{const q=toXY(p.lat,p.lng);return[q.x,q.y,p.z];});
+  const xs=new Float64Array(P.length*2);P.forEach((p,i)=>{xs[2*i]=p[0];xs[2*i+1]=p[1];});
+  const D=new d3.Delaunay(xs);
+  const W=bb[2]-bb[0],Hh=bb[3]-bb[1];
+  const dx=Math.max(0.5,Math.sqrt(W*Hh/250000));
+  const nx=Math.ceil(W/dx)+1,ny=Math.ceil(Hh/dx)+1;
+  const z=new Float64Array(nx*ny).fill(NaN);
+  const t=D.triangles;
+  for(let k=0;k<t.length;k+=3){
+    const a=P[t[k]],b=P[t[k+1]],c=P[t[k+2]];
+    const det=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);if(Math.abs(det)<1e-9)continue;
+    const i0=Math.max(0,Math.ceil((Math.min(a[0],b[0],c[0])-bb[0])/dx)),i1=Math.min(nx-1,Math.floor((Math.max(a[0],b[0],c[0])-bb[0])/dx));
+    const j0=Math.max(0,Math.ceil((Math.min(a[1],b[1],c[1])-bb[1])/dx)),j1=Math.min(ny-1,Math.floor((Math.max(a[1],b[1],c[1])-bb[1])/dx));
+    for(let j=j0;j<=j1;j++){const y=bb[1]+j*dx;for(let i=i0;i<=i1;i++){const x=bb[0]+i*dx;
+      const l1=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(y-c[1]))/det,l2=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(y-c[1]))/det,l3=1-l1-l2;
+      if(l1>=-1e-9&&l2>=-1e-9&&l3>=-1e-9)z[j*nx+i]=l1*a[2]+l2*b[2]+l3*c[2];}}
+  }
+  // Fora da envoltória do levantamento: cota do ponto levantado mais próximo
+  let fora=0,last=0;
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const k=j*nx+i;if(isNaN(z[k])){fora++;last=D.find(bb[0]+i*dx,bb[1]+j*dx,last);z[k]=P[last][2];}}
+  terrModel={key,src:'Levantamento: '+topoNome,x0:bb[0],y0:bb[1],dx,nx,ny,z,foraPct:fora/(nx*ny)};
+}
+
+// ── Geometria plana ───────────────────────────────────────────────────────────
+function ringFromTurf(poly){ // anel externo → [{x,y}] aberto
+  let g=poly.geometry||poly;
+  let c=g.type==='MultiPolygon'?g.coordinates.reduce((a,b)=>turf.area(turf.polygon(b))>turf.area(turf.polygon(a))?b:a):g.coordinates;
+  const r=c[0].map(p=>toXY(p[1],p[0]));
+  if(r.length>1&&Math.hypot(r[0].x-r[r.length-1].x,r[0].y-r[r.length-1].y)<1e-6)r.pop();
+  return r;
+}
+function simplifyRing(pts,tol){
+  if(pts.length<8)return pts;
+  const keep=new Uint8Array(pts.length);keep[0]=1;keep[pts.length-1]=1;
+  const st=[[0,pts.length-1]];
+  while(st.length){const[a,b]=st.pop();let dm=0,im=-1;const A=pts[a],B=pts[b],dx=B.x-A.x,dy=B.y-A.y,L2=dx*dx+dy*dy;
+    for(let i=a+1;i<b;i++){const P=pts[i];let t=L2>0?((P.x-A.x)*dx+(P.y-A.y)*dy)/L2:0;t=t<0?0:t>1?1:t;const d=Math.hypot(P.x-A.x-t*dx,P.y-A.y-t*dy);if(d>dm){dm=d;im=i;}}
+    if(dm>tol&&im>0){keep[im]=1;st.push([a,im],[im,b]);}}
+  return pts.filter((_,i)=>keep[i]);
+}
+function ringArea(r){let a=0;for(let i=0;i<r.length;i++){const j=(i+1)%r.length;a+=r[i].x*r[j].y-r[j].x*r[i].y;}return Math.abs(a)/2;}
+function ringPerim(r){let p=0;for(let i=0;i<r.length;i++){const j=(i+1)%r.length;p+=Math.hypot(r[j].x-r[i].x,r[j].y-r[i].y);}return p;}
+function polyPerimM(poly){try{return turf.length(turf.polygonToLine(poly),{units:'kilometers'})*1000;}catch(e){return 0;}}
+// Distância com sinal até o anel (+ fora, − dentro)
+function sdfPoint(seg,x,y){
+  const{ax,ay,bx,by,n}=seg;let dm=Infinity,inside=false;
+  for(let k=0;k<n;k++){
+    const x1=ax[k],y1=ay[k],x2=bx[k],y2=by[k];
+    if((y1>y)!==(y2>y)&&x<(x2-x1)*(y-y1)/(y2-y1)+x1)inside=!inside;
+    const dx=x2-x1,dy=y2-y1,L2=dx*dx+dy*dy;let t=L2>0?((x-x1)*dx+(y-y1)*dy)/L2:0;t=t<0?0:t>1?1:t;
+    const ex=x-x1-t*dx,ey=y-y1-t*dy,d=ex*ex+ey*ey;if(d<dm)dm=d;
+  }
+  return inside?-Math.sqrt(dm):Math.sqrt(dm);
+}
+function mkSeg(ring){const n=ring.length,ax=new Float64Array(n),ay=new Float64Array(n),bx=new Float64Array(n),by=new Float64Array(n);for(let i=0;i<n;i++){const j=(i+1)%n;ax[i]=ring[i].x;ay[i]=ring[i].y;bx[i]=ring[j].x;by[i]=ring[j].y;}return{ax,ay,bx,by,n};}
+function bufOff(poly,d){ // offset em metros (+ expande, − contrai); devolve o maior polígono
+  if(Math.abs(d)<0.005)return JSON.parse(JSON.stringify(poly));
+  try{let b=turf.buffer(poly,d/1000,{units:'kilometers',steps:24});if(!b)return null;
+    if(b.geometry.type==='MultiPolygon'){let best=null,ba=-1;b.geometry.coordinates.forEach(c=>{const pp=turf.polygon(c),a=turf.area(pp);if(a>ba){ba=a;best=pp;}});b=best;}
+    return b;}catch(e){return null;}
+}
 function polyArea(g){try{return turf.area(g);}catch(e){return 0;}}
-function bufferedArea(tPoly,offsetM){
-  if(offsetM>=0)return polyArea(tPoly);
-  try{const b=turf.buffer(tPoly,offsetM/1000,{units:'kilometers',steps:32});return b?polyArea(b):0;}catch(e){return 0;}
-}
-function bufferedPoly(tPoly,offsetM){
-  try{return turf.buffer(tPoly,offsetM/1000,{units:'kilometers',steps:32});}catch(e){return null;}
-}
+function bufferedArea(tPoly,offsetM){if(offsetM>=0)return polyArea(tPoly);const b=bufOff(tPoly,offsetM);return b?polyArea(b):0;}
+function bufferedPoly(tPoly,offsetM){return bufOff(tPoly,offsetM);}
 function prismatoidVol(Ae,Am,Af,H){return(H/6)*(Ae+4*Am+Af);}
 function bisectDepth(tPoly,Ae,Ti,Vdesired){
   let lo=0.05,hi=60;
-  for(let i=0;i<80;i++){
-    const H=(lo+hi)/2;
-    const Af=bufferedArea(tPoly,-H*Ti);
-    const Am=bufferedArea(tPoly,-H*Ti/2);
-    const Vt=prismatoidVol(Ae,Am,Af,H);
-    if(Math.abs(Vt-Vdesired)<0.5||Math.abs(Vt-Vdesired)/Math.max(Vdesired,1)<0.0001)return H;
-    if(Vt<Vdesired)lo=H;else hi=H;
-  }
+  for(let i=0;i<60;i++){const H=(lo+hi)/2;const Vt=prismatoidVol(Ae,bufferedArea(tPoly,-H*Ti/2),bufferedArea(tPoly,-H*Ti),H);if(Vt<Vdesired)lo=H;else hi=H;}
   return(lo+hi)/2;
 }
 
-const _bc={};
-function distToEdgeM(tPoly,lat,lng){
-  let boundary=_bc.line;
-  if(!boundary){boundary=turf.polygonToLine(tPoly);_bc.line=boundary;}
-  const near=turf.nearestPointOnLine(boundary,turf.point([lng,lat]));
-  return near.properties.dist*1000;
+// ── Superfície de projeto ─────────────────────────────────────────────────────
+// s = distância com sinal até a BORDA DO ESPELHO (NA): negativa dentro, positiva fora.
+// Perfil transversal (de dentro pra fora):
+//   fundo (zF) → talude interno 1:Ti até o NA → segue 1:Ti até a crista (borda livre)
+//   → crista plana Lc → talude externo: aterro 1:Te descendo até o terreno, ou corte 1:Tc subindo
+// O volume é a diferença célula a célula entre terreno e projeto (método de grade/TIN do Civil 3D).
+function zProjeto(s,T,z){ // devolve {zd, obra}
+  const{zC,zN,zF,Ti,Te,Tc,a,Lc}=z;
+  if(s<=a+Lc){let zd;if(s<=0)zd=Math.max(zF,zN+s/Ti);else if(s<=a)zd=zN+s/Ti;else zd=zC;return{zd,obra:true};}
+  const e=s-a-Lc,fS=zC-e/Te,cS=zC+e/Tc;
+  if(T<fS)return{zd:fS,obra:true};
+  if(T>cS)return{zd:cS,obra:true};
+  return{zd:T,obra:false};
 }
-
-function calcCorte(cells,tPoly,z_na,z_fundo,H,Ti){
-  _bc.line=null;let Vcut=0;
-  cells.forEach(cell=>{
-    const distM=distToEdgeM(tPoly,cell.lat,cell.lng);
-    const z_floor=(distM>=H*Ti)?z_fundo:(z_na-distM/Ti);
-    Vcut+=Math.max(0,cell.elev-z_floor)*cell.areaM2;
-  });
-  return Vcut;
-}
-
-function calcAterro(perimPts,z_crista,Lc,Te){
-  let Vfill=0;
-  for(let i=0;i<perimPts.length;i++){
-    const A=perimPts[i],B=perimPts[(i+1)%perimPts.length];
-    const segLen=haversineM(A,B);
-    const h=Math.max(0,z_crista-A.elev);
-    Vfill+=(Lc*h+Te*h*h/2)*segLen;
-  }
-  return Vfill;
-}
-
-// ── Equalizar Corte/Aterro — bisseção no z_na (Civil 3D mass balance) ────────
-function equalizarTerra(){
-  if(!resultado||!gridCells.length||!perimCells.length){alert('Dimensione o reservatório primeiro.');return;}
-  const r=resultado,p=r.p,H=r.H;
-
-  // Pré-calcula distâncias ao contorno uma única vez (independentes de z_na)
-  const boundary=turf.polygonToLine(turfPoly);
-  const cellDists=gridCells.map(cell=>{
-    const near=turf.nearestPointOnLine(boundary,turf.point([cell.lng,cell.lat]));
-    return near.properties.dist*1000;
-  });
-  function calcCorteRapido(z_na,z_fundo){
-    let Vc=0;
-    for(let i=0;i<gridCells.length;i++){
-      const d=cellDists[i];
-      const zf=(d>=H*p.Ti)?z_fundo:(z_na-d/p.Ti);
-      Vc+=Math.max(0,gridCells[i].elev-zf)*gridCells[i].areaM2;
+function avaliar(G,zC,shift,P,stride){
+  stride=stride||1;
+  const zN=zC-P.BL,zF=zN-P.H,a=P.BL*P.Ti,Ti=P.Ti,Te=P.Te,Tc=P.Tc,Lc=P.Lc,hs=P.limpBal?P.h_limp:0,hm=P.h_m;
+  const cA=G.c*G.c*stride*stride,sdf=G.sdf,Tz=G.Tz,nx=G.nx,ny=G.ny;
+  let cut=0,fill=0,aObra=0,aCut=0,aFill=0,maxCut=0,maxFill=0,Vw=0,Vd=0,aNA=0,aFd=0,aCrI=0,aCrE=0,sumT=0;
+  for(let j=0;j<ny;j+=stride){for(let i=0;i<nx;i+=stride){
+    const k=j*nx+i,s=sdf[k]+shift,T=Tz[k];
+    let zd,obra=true;
+    if(s<=a+Lc){
+      if(s<=0){zd=zN+s/Ti;if(zd<zF){zd=zF;aFd++;}aNA++;const w=zN-zd;Vw+=w;const dd=zF+hm-zd;if(dd>0)Vd+=dd;}
+      else if(s<=a)zd=zN+s/Ti;else zd=zC;
+      if(s<=a)aCrI++;aCrE++;
+    }else{
+      const e=s-a-Lc,fS=zC-e/Te,cS=zC+e/Tc;
+      if(T<fS)zd=fS;else if(T>cS)zd=cS;else obra=false;
     }
-    return Vc;
-  }
-  // f(z_na) = Vcut - Vfill_nec → positivo = sobra, negativo = falta
-  // f decresce com z_na (NA alto → mais aterro, menos corte)
-  function delta(z_na){
-    return calcCorteRapido(z_na,z_na-H)-calcAterro(perimCells,z_na+p.BL,p.Lc,p.Te)*p.Fc;
-  }
-
-  const z_max=perimCells.reduce((s,c)=>Math.max(s,c.elev),-Infinity);
-  const z_min=perimCells.reduce((s,c)=>Math.min(s,c.elev),Infinity);
-  const lo0=z_min-3, hi0=z_max+3;
-  const fLo=delta(lo0), fHi=delta(hi0);
-
-  if(fLo<=0){setStatus('⚠ Corte insuficiente mesmo no nível mínimo — terreno côncavo. Resultado mantido.','err');return;}
-  if(fHi>=0){setStatus('⚠ Excesso de corte em qualquer nível — nível máximo já era suficiente.','ok');return;}
-
-  // Bisseção: f(lo0)>0, f(hi0)<0
-  let lo=lo0,hi=hi0;
-  for(let k=0;k<60;k++){const mid=(lo+hi)/2;if(delta(mid)>0)lo=mid;else hi=mid;}
-  const z_na_eq=+((lo+hi)/2).toFixed(2);
-  const z_cr_eq=+(z_na_eq+p.BL).toFixed(2);
-  const z_fd_eq=+(z_na_eq-H).toFixed(2);
-
-  // Recalcular valores derivados
-  const h_at_avg=Math.max(0,+(z_cr_eq-r.z_terreno).toFixed(2));
-  const h_esc_avg=Math.max(0,+(r.z_terreno-z_fd_eq).toFixed(2));
-  const Vcut=calcCorteRapido(z_na_eq,z_fd_eq);
-  const Vfill_tin=calcAterro(perimCells,z_cr_eq,p.Lc,p.Te);
-  const Vfill_nec=Vfill_tin*p.Fc;
-  const balanco=+(Vcut-Vfill_nec).toFixed(0);
-  const V_bota=Math.max(0,balanco);
-  const peExtBuf=r.cristaBuf?(buildVariablePeExt(r.cristaBuf,perimCells,z_cr_eq,p.Te)||bufferedPoly(r.cristaBuf,h_at_avg*p.Te)):null;
-  const A_pe_total=peExtBuf?turf.area(peExtBuf):r.Ae;
-  const V_limpeza=A_pe_total*p.h_limp;
-  const n_bota=V_bota>0?Math.ceil(V_bota/p.V_caminhao):0;
-  const n_limp=Math.ceil(V_limpeza/p.V_caminhao);
-
-  Object.assign(resultado,{
-    z_na:z_na_eq,z_crista:z_cr_eq,z_fundo:z_fd_eq,
-    h_at_avg,h_esc_avg,
-    Vcut,Vfill_tin,Vfill_nec,Vfill_delta:Vfill_nec-Vfill_tin,balanco,
-    peExtBuf,A_pe_total,V_limpeza,V_bota,n_bota,n_limp,
-    h_at_A:Math.max(0,z_cr_eq-r.z_t_A),
-    h_at_C:Math.max(0,z_cr_eq-r.z_t_C),
-  });
-
-  mostrarResultados();desenharOverlays();marcarCortes();gerarCortesSVG();
-  const dif=(z_na_eq-z_max).toFixed(2);
-  setStatus('⚖ Equalizado: NA='+z_na_eq+' m ('+dif+' m vs cota máx). Corte ≈ Aterro — saldo: '+balanco.toLocaleString('pt-BR')+' m³.','ok');
+    if(!obra)continue;
+    aObra++;sumT+=T;
+    const d=zd-(T-hs);
+    if(d>0){fill+=d;aFill++;if(d>maxFill)maxFill=d;}else if(d<0){cut-=d;aCut++;if(-d>maxCut)maxCut=-d;}
+  }}
+  return{cut:cut*cA,fill:fill*cA,aObra:aObra*cA,aCut:aCut*cA,aFill:aFill*cA,maxCut,maxFill,Vw:Vw*cA,Vd:Vd*cA,aNA:aNA*cA,aFd:aFd*cA,aCrI:aCrI*cA,aCrE:aCrE*cA,zTmed:aObra?sumT/aObra:0};
 }
-
-// ── Limpar overlays ───────────────────────────────────────────────────────────
-function limparOverlays(){overlayLayers.forEach(l=>l.remove());overlayLayers=[];}
-function limparCorteMarkers(){corteMarkers.forEach(m=>m.remove());corteMarkers=[];corteLines.forEach(l=>l.remove());corteLines=[];}
-
-// ── Talude externo de largura variável (baseado na cota real do terreno) ──────
-function buildVariablePeExt(cristaBufGeo, perimCells, z_crista, Te) {
-  if(!cristaBufGeo||!perimCells||!perimCells.length) return null;
-  const coords = cristaBufGeo.geometry.coordinates[0];
-  const n = coords.length - 1;
-  // centroide para orientar a normal de saída
-  let cx=0, cy=0;
-  for(let i=0;i<n;i++){cx+=coords[i][0];cy+=coords[i][1];}
-  cx/=n; cy/=n;
-  // interpolação da cota mais próxima do perímetro
-  function nearestElev(lng, lat) {
-    let best=perimCells[0], bestD=Infinity;
-    const c0=Math.cos(lat*Math.PI/180);
-    for(const c of perimCells){
-      const d=(c.lng-lng)*(c.lng-lng)*c0*c0+(c.lat-lat)*(c.lat-lat);
-      if(d<bestD){bestD=d;best=c;}
-    }
-    return best.elev;
-  }
-  const ring=[];
-  for(let i=0;i<n;i++){
-    const prev=coords[(i-1+n)%n], curr=coords[i], next=coords[(i+1)%n];
-    const e1=[curr[0]-prev[0],curr[1]-prev[1]], e2=[next[0]-curr[0],next[1]-curr[1]];
-    let tx=(e1[0]+e2[0]), ty=(e1[1]+e2[1]);
-    const tm=Math.sqrt(tx*tx+ty*ty);
-    if(tm<1e-15){ring.push([...curr]);continue;}
-    tx/=tm; ty/=tm;
-    // normal perpendicular (apontando para fora do centroide)
-    let nx=ty, ny=-tx;
-    if((curr[0]-cx)*nx+(curr[1]-cy)*ny<0){nx=-nx;ny=-ny;}
-    const elev=nearestElev(curr[0],curr[1]);
-    const h_at=Math.max(0, z_crista-elev);
-    const dm=h_at*Te;
-    const c0=Math.cos(curr[1]*Math.PI/180);
-    ring.push([curr[0]+nx*dm/(111320*c0), curr[1]+ny*dm/111320]);
-  }
-  ring.push([...ring[0]]);
-  try{
-    const poly=turf.polygon([ring]);
-    turf.rewind(poly,{mutate:true});
-    return poly;
-  }catch(e){return null;}
-}
+// Cut-off (trincheira de vedação sob o eixo da crista): escavada e reaterrada compactada
+function volCutoff(P,Lcl){return P.co_on?((P.co_bt+P.co_bb)/2)*P.co_h*Lcl:0;}
 
 // ── DIMENSIONAR ───────────────────────────────────────────────────────────────
-async function dimensionar(){
-  if(!turfPoly){setStatus('Desenhe o contorno do espelho d\'água primeiro.','err');return;}
-  if(!window.google||!window.google.maps){setStatus('Ative o Google Maps (chave API) para buscar elevações.','err');return;}
-
-  const p={
+function lerParametros(){
+  return{
     Vutil:    calcMode===1?(+($('pVutil').value)||10000):0,
+    Hdir:     +($('pHdireto').value)||3,
     h_mort:   +($('pHmort').value)||0,
     Ti:       +($('pTi').value)||3,
     Te:       +($('pTe').value)||1.5,
+    Tc:       +($('pTc').value)||(+($('pTe').value)||1.5),
     Lc:       +($('pLc').value)||5,
     BL:       +($('pBL').value)||0.5,
+    cotaModo: $('pCotaModo').value,
+    zCrIn:    +($('pCrista').value)||0,
     h_na_ab:  +($('pNaAbove').value)||0,
-    Fe:       +($('pFe').value)||1.40,
+    Fe:       +($('pFe').value)||1.25,
     Fc:       +($('pFc').value)||1.30,
-    h_limp:   +($('pHlimp').value)||0.20,
+    h_limp:   +($('pHlimp').value)||0,
+    limpBal:  $('pLimpBal').checked,
     V_caminhao: +($('pCaminhao').value)||10,
-    N:        parseInt($('pGrid').value)||25,
+    co_on:    $('pCoOn').checked,
+    co_bt:    +($('pCoBt').value)||5,
+    co_bb:    +($('pCoBb').value)||4,
+    co_h:     +($('pCoH').value)||1.2,
+    role:     calcMode===1?'na':$('kmlRole').value,
+    N:        parseInt($('pGrid').value)||50,
+    topo:     $('pTopo').value,
   };
-  $('btnDim').disabled=true;$('btnDim').textContent='⏳ Buscando elevações…';
-  setStatus('Buscando elevações — aguarde…','info');
+}
+const ROLE_NOME={toe:'Pé externo do talude (limite da obra)',crExt:'Crista — borda externa',crInt:'Crista — borda interna',na:'Espelho d\'água (NA)',fundo:'Fundo'};
 
+async function dimensionar(){
+  if(!refPoly){setStatus('Desenhe ou importe o contorno primeiro.','err');return;}
+  const p=lerParametros();
+  if(p.topo==='arquivo'&&!(topoPts&&topoPts.length>=3)){setStatus('Importe o levantamento topográfico (DXF/CSV) ou escolha Google na seção 3.','err');return;}
+  if(p.topo!=='arquivo'&&(!window.google||!window.google.maps)){setStatus('Ative o Google Maps (chave API) para buscar elevações — ou importe o levantamento topográfico na seção 3.','err');return;}
+  if(p.cotaModo==='crista'&&!(p.zCrIn>0)){setStatus('Informe a cota da crista.','err');return;}
+  $('btnDim').disabled=true;$('btnDim').textContent='⏳ Calculando…';
   try{
-    const {inside,perim}=buildSamplePoints(p.N);
-    if(!inside.length)throw new Error('Nenhum ponto da grade dentro do polígono.');
+    const cen=turf.centroid(refPoly).geometry.coordinates;
+    LP=mkProj(cen[1],cen[0]);
+    const ringRef=simplifyRing(ringFromTurf(refPoly),0.03);
+    const Aref=ringArea(ringRef),Pref=ringPerim(ringRef);
+    const a=p.BL*p.Ti;
 
-    const allPts=[...inside,...perim];
-    setStatus(`Buscando ${allPts.length} elevações…`,'info');
-    const elevs=await fetchElevations(allPts);
-
-    const ni=inside.length;
-    const bbox=turf.bbox(turfPoly);
-    const avgLat=(bbox[1]+bbox[3])/2;
-    const mPerDegLat=111320,mPerDegLng=111320*Math.cos(avgLat*Math.PI/180);
-    const cellAreaM2=(((bbox[3]-bbox[1])/p.N)*mPerDegLat)*(((bbox[2]-bbox[0])/p.N)*mPerDegLng);
-
-    gridCells=inside.map((pt,i)=>({...pt,elev:elevs[i]??0,areaM2:cellAreaM2}));
-    perimCells=perim.map((pt,i)=>({...pt,elev:elevs[ni+i]??0}));
-
-    // Cotas
-    const z_terreno=perimCells.reduce((s,c)=>s+c.elev,0)/perimCells.length;
-    const z_terreno_max=perimCells.reduce((s,c)=>Math.max(s,c.elev),-Infinity);
-    // NA sobe até o ponto mais alto do perímetro (reservatório cheio = BL abaixo da crista)
-    const z_na=+(z_terreno_max+p.h_na_ab).toFixed(2);
-    const z_crista=+(z_na+p.BL).toFixed(2);
-
-    // ── Modo 2: KML = pé externo → derivar NA por inversão ──────────────────
-    let perimCellsKml=null; // guarda perimCells do pé externo para buildVariablePeExt
-    if(calcMode===2){
-      perimCellsKml=[...perimCells];
-      const h_at_m2=Math.max(0.01,z_crista-z_terreno);
-      const crist_m2=bufferedPoly(turfPoly,-(h_at_m2*p.Te));
-      const naOff=p.Lc-p.BL*p.Ti;
-      const naBuf_m2=crist_m2?(naOff>0?bufferedPoly(crist_m2,-naOff):crist_m2):null;
-      if(!naBuf_m2)throw new Error('Parâmetros geram polígono NA inválido. Reduza taludes ou largura de crista.');
-      // Nearest-neighbor para estimar elevação nos pontos internos
-      const allCells=[...gridCells,...perimCells];
-      function elevNN(la,lo){let best=Infinity,el=z_terreno;allCells.forEach(c=>{const d=(c.lat-la)**2+(c.lng-lo)**2;if(d<best){best=d;el=c.elev;}});return el;}
-      // Filtrar gridCells para dentro da NA polygon
-      gridCells=gridCells.filter(pt=>{try{return turf.booleanPointInPolygon(turf.point([pt.lng,pt.lat]),naBuf_m2);}catch(e){return false;}});
-      // Perim da NA com elevação estimada
-      const naLine=turf.polygonToLine(naBuf_m2);
-      const naLen=turf.length(naLine,{units:'kilometers'});
-      perimCells=[];
-      for(let i=0;i<60;i++){const d=naLen*i/60;const pt=turf.along(naLine,d,{units:'kilometers'});const la=pt.geometry.coordinates[1],lo=pt.geometry.coordinates[0];perimCells.push({lat:la,lng:lo,elev:elevNN(la,lo)});}
-      // Atualizar turfPoly e mapa para NA polygon
-      turfPoly=naBuf_m2;
-      polyPts=naBuf_m2.geometry.coordinates[0].map(c=>({lat:c[1],lng:c[0]}));
-      if(polyLayer)polyLayer.remove();
-      polyLayer=L.polygon(polyPts,{color:'#29b6f6',fillColor:'#64b5f6',fillOpacity:.25,weight:2}).addTo(map);
-    }
-
-    setStatus('Calculando geometria…','info');
-    const Ae=turf.area(turfPoly);
-    let H,h_m,Vmort=0,Af,Am,Vtotal_calc,Vutil_calc,z_fundo;
+    // Profundidade H (NA → fundo)
+    let H;
     if(calcMode===1){
-      // Passe 1: estima H ignorando volume morto
-      const H1=bisectDepth(turfPoly,Ae,p.Ti,p.Vutil);
-      const Af1=bufferedArea(turfPoly,-H1*p.Ti);
-      h_m=Math.min(p.h_mort,H1*0.9);
-      if(h_m>0){
-        const Af_top=bufferedArea(turfPoly,-(H1-h_m)*p.Ti);
-        const Am_mort=bufferedArea(turfPoly,-(H1-h_m/2)*p.Ti);
-        Vmort=prismatoidVol(Af1,Am_mort,Af_top,h_m);
-      }
-      // Passe 2: H correto com volume morto incluído
-      H=bisectDepth(turfPoly,Ae,p.Ti,p.Vutil+Vmort);
+      const H1=bisectDepth(refPoly,turf.area(refPoly),p.Ti,p.Vutil);
+      H=bisectDepth(refPoly,turf.area(refPoly),p.Ti,p.Vutil*(1+0.15*Math.min(1,p.h_mort/Math.max(H1,0.1))));
+    }else H=p.Hdir;
+    p.H=H;p.h_m=Math.min(p.h_mort,H*0.9);
+
+    // Deslocamento (s_NA = sdf_ref + shift): sobre o anel de referência, s_NA vale shift —
+    // fundo −H·Ti, NA 0, crista interna BL·Ti, crista externa BL·Ti+Lc, pé BL·Ti+Lc+D
+    const shiftBase={na:0,fundo:-H*p.Ti,crInt:a,crExt:a+p.Lc,toe:a+p.Lc}[p.role];
+    // Área de trabalho: polígono + faixa até o pé do talude (+ folga)
+    const bbR=ringRef.reduce((b,q)=>[Math.min(b[0],q.x),Math.min(b[1],q.y),Math.max(b[2],q.x),Math.max(b[3],q.y)],[Infinity,Infinity,-Infinity,-Infinity]);
+    const marg=p.role==='toe'?25:(a+p.Lc-shiftBase)+14*Math.max(p.Te,p.Tc)+20;
+    const bb=[bbR[0]-marg,bbR[1]-marg,bbR[2]+marg,bbR[3]+marg];
+
+    if(p.topo==='arquivo'){setStatus('Montando TIN do levantamento…','info');await terrenoLevantamento(bb);}
+    else await terrenoGoogle(bb,p.N);
+
+    // Grade de cálculo
+    setStatus('Calculando superfície de projeto…','info');
+    await new Promise(r=>setTimeout(r,10));
+    const W=bb[2]-bb[0],Hh=bb[3]-bb[1];
+    const c=Math.max(0.5,Math.ceil(Math.sqrt(W*Hh/300000)*4)/4);
+    const nx=Math.ceil(W/c),ny=Math.ceil(Hh/c);
+    const G={x0:bb[0],y0:bb[1],c,nx,ny,sdf:new Float32Array(nx*ny),Tz:new Float32Array(nx*ny)};
+    const seg=mkSeg(ringRef);
+    let tMin=Infinity,tMax=-Infinity;
+    for(let j=0;j<ny;j++){const y=bb[1]+(j+0.5)*c;for(let i=0;i<nx;i++){const x=bb[0]+(i+0.5)*c,k=j*nx+i;
+      G.sdf[k]=sdfPoint(seg,x,y);const T=elevXY(x,y);G.Tz[k]=T;if(T<tMin)tMin=T;if(T>tMax)tMax=T;}}
+
+    // Modo 1: refina H na própria grade p/ bater exatamente o volume útil pedido
+    if(calcMode===1){
+      const cA=c*c,uV=hh=>{let v=0;for(let k=0;k<G.sdf.length;k++){const s=G.sdf[k];if(s<0)v+=Math.min(-s/p.Ti,hh-p.h_m);}return v*cA;};
+      let lo=p.h_m+0.05,hi=60;for(let it=0;it<50;it++){const m=(lo+hi)/2;if(uV(m)<p.Vutil)lo=m;else hi=m;}
+      H=(lo+hi)/2;p.H=H;p.h_m=Math.min(p.h_mort,H*0.9);
+    }
+
+    // Pé externo como referência: encontra a largura média D do talude externo que faz a
+    // área ocupada calculada bater com a área do KML (o pé varia com o terreno; a crista não)
+    const solveShift=(zC,stride)=>{
+      if(p.role!=='toe')return shiftBase;
+      const area=D=>avaliar(G,zC,shiftBase+D,p,stride).aObra;
+      let lo=0,hi=Math.max(5,(zC-tMin+3)*Math.max(p.Te,p.Tc)+5);
+      if(area(lo)<=Aref)return shiftBase;
+      if(area(hi)>Aref)return shiftBase+hi;
+      for(let it=0;it<28;it++){const m=(lo+hi)/2;if(area(m)>Aref)lo=m;else hi=m;}
+      return shiftBase+(lo+hi)/2;
+    };
+    const balanco=(zC,stride)=>{const sh=solveShift(zC,stride),R=avaliar(G,zC,sh,p,stride);
+      const Lcl=Math.max(0,Pref+2*Math.PI*(a+p.Lc/2-sh));const Vco=volCutoff(p,Lcl);
+      return{sh,R,f:(R.cut+Vco)-p.Fc*(R.fill+Vco)};};
+
+    let zC,aviso='';
+    if(p.cotaModo==='crista'){zC=p.zCrIn;}
+    else if(p.cotaModo==='max'){
+      // Modo antigo: NA na cota mais alta do terreno sobre a borda do espelho
+      zC=tMax+p.BL;
+      for(let it=0;it<6;it++){const sh=solveShift(zC,2);let m=-Infinity;for(let k=0;k<G.sdf.length;k++){const s=G.sdf[k]+sh;if(s<=0&&s>-c*1.5&&G.Tz[k]>m)m=G.Tz[k];}
+        if(!isFinite(m))break;const z2=m+p.h_na_ab+p.BL;if(Math.abs(z2-zC)<0.005){zC=z2;break;}zC=z2;}
     }else{
-      // Modo 2: H fornecido diretamente, volume é calculado
-      H=+($('pHdireto').value)||3;
-      h_m=Math.min(p.h_mort,H*0.9);
-      if(h_m>0){
-        const Af_hm=bufferedArea(turfPoly,-H*p.Ti);
-        const Af_top=bufferedArea(turfPoly,-(H-h_m)*p.Ti);
-        const Am_mort=bufferedArea(turfPoly,-(H-h_m/2)*p.Ti);
-        Vmort=prismatoidVol(Af_hm,Am_mort,Af_top,h_m);
-      }
+      // Equalizar: sobe/desce o reservatório inteiro (mesma profundidade) até corte = aterro × fator
+      setStatus('Equalizando corte × aterro…','info');await new Promise(r=>setTimeout(r,10));
+      let lo=tMin-1,hi=tMax+H+p.BL+2;
+      const fLo=balanco(lo,2).f,fHi=balanco(hi,2).f;
+      if(fLo<0){zC=lo;aviso='⚠ Mesmo com a crista abaixo do terreno falta material — verifique os parâmetros.';}
+      else if(fHi>0){zC=hi;aviso='⚠ Sobra material em qualquer cota — reduza o volume/profundidade ou aceite bota-fora.';}
+      else{for(let it=0;it<40;it++){const m=(lo+hi)/2;if(balanco(m,2).f>0)lo=m;else hi=m;}zC=(lo+hi)/2;
+        // refino final na grade cheia
+        lo=zC-0.3;hi=zC+0.3;if(balanco(lo,1).f>0&&balanco(hi,1).f<0){for(let it=0;it<16;it++){const m=(lo+hi)/2;if(balanco(m,1).f>0)lo=m;else hi=m;}zC=(lo+hi)/2;}}
     }
-    z_fundo=+(z_na-H).toFixed(2);
-    Af=bufferedArea(turfPoly,-H*p.Ti);
-    Am=bufferedArea(turfPoly,-H*p.Ti/2);
-    Vtotal_calc=prismatoidVol(Ae,Am,Af,H);
-    Vutil_calc=Vtotal_calc-Vmort;
+    zC=+zC.toFixed(2);
+    const fin=balanco(zC,1);
+    const sh=fin.sh,R=fin.R;
+    const z_crista=zC,z_na=+(zC-p.BL).toFixed(2),z_fundo=+(z_na-H).toFixed(2);
 
-    const h_prof=+(H+p.BL).toFixed(2);
-    const h_esc_avg=Math.max(0,+(z_terreno-z_fundo).toFixed(2));
-    const h_at_avg=Math.max(0,+(z_crista-z_terreno).toFixed(2));
+    // Polígonos (curvas de nível do projeto) — anel do NA fica em sdf = −shift
+    setStatus('Gerando polígonos…','info');
+    const naPoly=bufOff(refPoly,-sh);
+    if(!naPoly)throw new Error('Parâmetros geram espelho d\'água inválido. Reduza taludes/crista ou use outro tipo de polígono.');
+    const fundoBuf=bufOff(refPoly,-H*p.Ti-sh);
+    const cristaIntBuf=bufOff(refPoly,a-sh);
+    const cristaBuf=bufOff(refPoly,a+p.Lc-sh);
+    const eixoBuf=bufOff(refPoly,a+p.Lc/2-sh);
+    const Lcl=eixoBuf?polyPerimM(eixoBuf):0;
+    const V_co=volCutoff(p,Lcl);
 
-    // Corte e aterro
-    setStatus('Calculando corte e aterro…','info');
-    const Vcut=calcCorte(gridCells,turfPoly,z_na,z_fundo,H,p.Ti);
-    const Vfill_tin=calcAterro(perimCells,z_crista,p.Lc,p.Te);
-    const Vfill_nec=Vfill_tin*p.Fc;
-    const Vfill_delta=Vfill_nec-Vfill_tin;
-    const balanco=Vcut-Vfill_nec;
-    const comp_pct=Math.round((p.Fc-1)*100);
+    // Pé externo real: a partir da crista, caminha pra fora até o talude (aterro 1:Te ou corte 1:Tc) encontrar o terreno
+    const zz={zC,zN:z_na,zF:z_fundo,Ti:p.Ti,Te:p.Te,Tc:p.Tc,a,Lc:p.Lc};
+    let peExtBuf=null;
+    if(cristaBuf){
+      let cr=ringFromTurf(cristaBuf);const segC=mkSeg(cr);
+      // reamostra a cada ~1,5 m
+      const L=ringPerim(cr),Nr=Math.max(60,Math.min(600,Math.round(L/1.5))),rs=[];
+      {const cum=[0];for(let i=0;i<cr.length;i++){const j=(i+1)%cr.length;cum.push(cum[i]+Math.hypot(cr[j].x-cr[i].x,cr[j].y-cr[i].y));}
+       let s0=0;for(let k=0;k<Nr;k++){const t=k/Nr*L;while(s0<cr.length-1&&cum[s0+1]<t)s0++;const j=(s0+1)%cr.length,u=(cum[s0+1]-cum[s0])>0?(t-cum[s0])/(cum[s0+1]-cum[s0]):0;rs.push({x:cr[s0].x+(cr[j].x-cr[s0].x)*u,y:cr[s0].y+(cr[j].y-cr[s0].y)*u});}}
+      const ring=[];
+      for(let k=0;k<Nr;k++){
+        const q0=rs[(k-1+Nr)%Nr],q1=rs[(k+1)%Nr],q=rs[k];
+        let nxv=q1.y-q0.y,nyv=-(q1.x-q0.x);const nl=Math.hypot(nxv,nyv)||1;nxv/=nl;nyv/=nl;
+        if(sdfPoint(segC,q.x+nxv*0.3,q.y+nyv*0.3)<0){nxv=-nxv;nyv=-nyv;}
+        let tt=0;for(;tt<300;tt+=0.2){const x=q.x+nxv*tt,y=q.y+nyv*tt,T=elevXY(x,y);if(zC-tt/p.Te<=T&&T<=zC+tt/p.Tc)break;}
+        ring.push(toLL(q.x+nxv*tt,q.y+nyv*tt));
+      }
+      const cc=ring.map(q=>[q.lng,q.lat]);cc.push(cc[0]);
+      try{peExtBuf=turf.polygon([cc]);turf.rewind(peExtBuf,{mutate:true});}catch(e){peExtBuf=null;}
+    }
 
-    // Geomembrana
-    const boundary=turf.polygonToLine(turfPoly);
-    const Perim_na=turf.length(boundary,{units:'kilometers'})*1000;
-    const fundoBuf=bufferedPoly(turfPoly,-H*p.Ti);
-    const Perim_fd=fundoBuf?turf.length(turf.polygonToLine(fundoBuf),{units:'kilometers'})*1000:0;
-    const slopeLen=Math.sqrt(H*H+(H*p.Ti)*(H*p.Ti));  // from fundo to NA
-    const slopeAbove=Math.sqrt(p.BL*p.BL+(p.BL*p.Ti)*(p.BL*p.Ti));  // NA to crista_inner
-    const A_fundo=Af;
-    const A_talude=(Perim_na+Perim_fd)/2*slopeLen;
-    const A_borda=Perim_na*(slopeAbove+1.0);
-    const A_subtotal=A_fundo+A_talude+A_borda;
-    const A_sobreposi=A_subtotal*0.035;
-    const A_sobra=A_subtotal*0.10;
-    const A_total=A_subtotal+A_sobreposi+A_sobra;
+    // Áreas
+    const Ae=R.aNA,Af=R.aFd;
+    const A_crista=Math.max(0,R.aCrE-R.aCrI),A_talInt=Math.max(0,R.aCrI-R.aFd);
+    const A_pe_total=R.aObra;
+    const Perim_na=polyPerimM(naPoly),Perim_fd=fundoBuf?polyPerimM(fundoBuf):0,Perim_crI=cristaIntBuf?polyPerimM(cristaIntBuf):Perim_na;
+    // Geomembrana: fundo + talude interno (área inclinada real até a crista) + ancoragem 1,0 m
+    const kInc=Math.sqrt(1+1/(p.Ti*p.Ti));
+    const A_fundo=Af,A_talude=A_talInt*kInc,A_borda=Perim_crI*1.0;
+    const A_subtotal=A_fundo+A_talude+A_borda,A_sobreposi=A_subtotal*0.035,A_sobra=A_subtotal*0.10,A_total=A_subtotal+A_sobreposi+A_sobra;
+    // Talude externo (grama): área inclinada aproximada da faixa fora da crista
+    const A_talExt=Math.max(0,A_pe_total-R.aCrE)*Math.sqrt(1+1/(p.Te*p.Te));
 
-    // Polígonos para overlays e PDF
-    const cristaBuf=bufferedPoly(turfPoly,(p.Lc-p.BL*p.Ti));
-    const peExtBuf=cristaBuf?(buildVariablePeExt(cristaBuf,perimCellsKml||perimCells,z_crista,p.Te)||bufferedPoly(cristaBuf,h_at_avg*p.Te)):null;
-
-    // Limpeza e transporte
-    const A_pe_total=peExtBuf?turf.area(peExtBuf):Ae;
+    const Vtotal_calc=R.Vw,Vmort=R.Vd,Vutil_calc=R.Vw-R.Vd;
+    const Vcut=R.cut+V_co,Vfill_tin=R.fill+V_co,Vfill_nec=Vfill_tin*p.Fc,Vfill_delta=Vfill_nec-Vfill_tin,bal=Vcut-Vfill_nec;
     const V_limpeza=A_pe_total*p.h_limp;
-    const V_bota=Math.max(0,balanco);
-    const n_bota=V_bota>0?Math.ceil(V_bota/p.V_caminhao):0;
-    const n_limp=Math.ceil(V_limpeza/p.V_caminhao);
+    const V_bota=Math.max(0,bal),V_import=Math.max(0,-bal);
+    const n_bota=V_bota>0?Math.ceil(V_bota*p.Fe/p.V_caminhao):0;
+    const n_import=V_import>0?Math.ceil(V_import*p.Fe/p.V_caminhao):0;
+    const n_limp=Math.ceil(V_limpeza*p.Fe/p.V_caminhao);
+    const h_esc_avg=R.aCut>0?(R.cut)/R.aCut:0,h_at_avg=R.aFill>0?(R.fill)/R.aFill:0;
 
-    // Cross-section: A-B = longitudinal, C-D = transversal — ambos passam pelo centroide
-    const _cent=turf.centroid(turfPoly).geometry.coordinates; // [lng,lat]
-    const _cLng=_cent[0],_cLat=_cent[1];
-    // PCA nos perimCells → eixo principal real do polígono
-    {let _sxx=0,_syy=0,_sxy=0;
-    perimCells.forEach(pt=>{const dx=pt.lng-_cLng,dy=pt.lat-_cLat;_sxx+=dx*dx;_syy+=dy*dy;_sxy+=dx*dy;});
-    const _disc2=Math.sqrt(Math.max(0,(_sxx-_syy)**2+4*_sxy*_sxy));
-    const _lam=(_sxx+_syy+_disc2)/2;
-    const _v1x=_sxy,_v1y=_lam-_sxx,_v2x=_lam-_syy,_v2y=_sxy;
-    const _use1=(_v1x*_v1x+_v1y*_v1y>=_v2x*_v2x+_v2y*_v2y);
-    let _ex=_use1?_v1x:_v2x,_ey=_use1?_v1y:_v2y;
-    if(Math.abs(_ex)+Math.abs(_ey)<1e-12){_ex=1;_ey=0;}
-    const _eL=Math.sqrt(_ex*_ex+_ey*_ey);
-    var _uLg=_ex/_eL,_uLa=_ey/_eL;}
-    // Linha pelo centroide → intersecções com borda do polígono
-    const _BIG=0.05;
-    function _cutLine(dLng,dLat){
-      const ln=turf.lineString([[_cLng-dLng*_BIG,_cLat-dLat*_BIG],[_cLng+dLng*_BIG,_cLat+dLat*_BIG]]);
-      const xs=turf.lineIntersect(ln,turf.polygonToLine(turfPoly)).features;
-      if(xs.length<2) return null;
-      const c0=xs[0].geometry.coordinates,c1=xs[xs.length-1].geometry.coordinates;
-      function _elAt(lat2,lng2){let b=Infinity,el=z_na;perimCells.forEach(c=>{const d=(c.lat-lat2)**2+(c.lng-lng2)**2;if(d<b){b=d;el=c.elev;}});return el;}
-      // Largura REAL do fundo nesta direção (corda do polígono do fundo cortada pela mesma reta) —
-      // sem isso o corte usava um diâmetro circular-equivalente (2·√(Af/π)) igual nas duas direções,
-      // fazendo A-B e C-D saírem quase do mesmo tamanho mesmo num reservatório bem alongado.
-      let fdW=null;
-      if(fundoBuf){
-        try{
-          const fxs=turf.lineIntersect(ln,turf.polygonToLine(fundoBuf)).features;
-          if(fxs.length>=2){
-            const f0=fxs[0].geometry.coordinates,f1=fxs[fxs.length-1].geometry.coordinates;
-            fdW=geoDistM(f0[1],f0[0],f1[1],f1[0]);
-          }
-        }catch(e){}
-      }
-      return {ptL:{lat:c0[1],lng:c0[0]},ptR:{lat:c1[1],lng:c1[0]},z_tL:_elAt(c0[1],c0[0]),z_tR:_elAt(c1[1],c1[0]),fdW};
-    }
-    const _lc=_cutLine(_uLg,_uLa)||{ptL:perimCells[0],ptR:perimCells[0],z_tL:z_na,z_tR:z_na,fdW:null};
-    const _tc=_cutLine(-_uLa,_uLg)||{ptL:perimCells[0],ptR:perimCells[0],z_tL:z_na,z_tR:z_na,fdW:null};
-    const z_t_A=_lc.z_tL,z_t_B=_lc.z_tR,z_t_C=_tc.z_tL,z_t_D=_tc.z_tR;
-    const h_at_A=Math.max(0,z_crista-z_t_A);
-    const h_at_C=Math.max(0,z_crista-z_t_C);
+    // Cortes A-B (eixo longo) e C-D (eixo curto) passando pelo centro do espelho
+    const naR=ringFromTurf(naPoly);
+    const ctr=toXY(turf.centroid(naPoly).geometry.coordinates[1],turf.centroid(naPoly).geometry.coordinates[0]);
+    let sxx=0,syy=0,sxy=0;{const rs=naR;rs.forEach((q,i)=>{const q2=rs[(i+1)%rs.length],l=Math.hypot(q2.x-q.x,q2.y-q.y),mx=(q.x+q2.x)/2-ctr.x,my=(q.y+q2.y)/2-ctr.y;sxx+=mx*mx*l;syy+=my*my*l;sxy+=mx*my*l;});}
+    const ang=0.5*Math.atan2(2*sxy,sxx-syy),ux=Math.cos(ang),uy=Math.sin(ang);
+    const segN=mkSeg(ringRef);
+    const secao=(dx,dy)=>{
+      const Lm=Math.hypot(W,Hh)/2,pts=[];
+      for(let t=-Lm;t<=Lm;t+=0.5){const x=ctr.x+dx*t,y=ctr.y+dy*t;const T=elevXY(x,y),s=sdfPoint(segN,x,y)+sh;const z=zProjeto(s,T,zz);pts.push({t,T,zd:z.zd,obra:z.obra});}
+      let i0=pts.findIndex(q=>q.obra),i1=pts.length-1-[...pts].reverse().findIndex(q=>q.obra);
+      if(i0<0){i0=0;i1=pts.length-1;}
+      const A=pts[i0],B=pts[i1],ext=Math.round(8/0.5);
+      const cut=pts.slice(Math.max(0,i0-ext),Math.min(pts.length,i1+ext+1)).map(q=>({x:q.t-A.t,T:q.T,zd:q.zd,obra:q.obra}));
+      let mf=0,mc=0;cut.forEach(q=>{if(q.zd-q.T>mf)mf=q.zd-q.T;if(q.T-q.zd>mc)mc=q.T-q.zd;});
+      return{pts:cut,ptL:toLL(ctr.x+dx*A.t,ctr.y+dy*A.t),ptR:toLL(ctr.x+dx*B.t,ctr.y+dy*B.t),zL:A.T,zR:B.T,maxFill:mf,maxCut:mc,largura:B.t-A.t};
+    };
+    const sAB=secao(ux,uy),sCD=secao(-uy,ux);
+
+    // Estado do mapa: o polígono azul passa a ser o espelho d'água calculado
+    turfPoly=naPoly;
+    polyPts=naPoly.geometry.coordinates[0].map(cc=>({lat:cc[1],lng:cc[0]}));
+    if(polyPts.length>1&&polyPts[0].lat===polyPts[polyPts.length-1].lat&&polyPts[0].lng===polyPts[polyPts.length-1].lng)polyPts.pop();
+    if(polyLayer)polyLayer.remove();
+    polyLayer=L.polygon(polyPts,{color:'#29b6f6',fillColor:'#64b5f6',fillOpacity:.25,weight:2}).addTo(map);
 
     resultado={
-      p, z_terreno, z_na, z_crista, z_fundo, H,
-      Ae, Af, Am, Vtotal_calc, Vutil_calc, Vmort, h_m,
-      h_prof, h_esc_avg, h_at_avg, comp_pct,
-      Vcut, Vfill_tin, Vfill_nec, Vfill_delta, balanco,
+      p, z_terreno:R.zTmed, z_na, z_crista, z_fundo, H,
+      Ae, Af, Am:0, Vtotal_calc, Vutil_calc, Vmort, h_m:p.h_m,
+      h_prof:+(H+p.BL).toFixed(2), h_esc_avg, h_at_avg, h_cut_max:R.maxCut, h_fill_max:R.maxFill,
+      comp_pct:Math.round((p.Fc-1)*100),
+      Vcut, Vfill_tin, Vfill_nec, Vfill_delta, balanco:bal, V_co, Lcl,
+      Vcut_terreno:R.cut, Vfill_terreno:R.fill,
       A_fundo, A_talude, A_borda, A_subtotal, A_sobreposi, A_sobra, A_total,
+      A_crista, A_talInt, A_talExt,
       Perim_na, Perim_fd,
-      z_t_A, z_t_B, z_t_C, z_t_D, h_at_A, h_at_C,
-      pt_A:_lc.ptL, pt_B:_lc.ptR, pt_C:_tc.ptL, pt_D:_tc.ptR,
-      fdW_AB:_lc.fdW, fdW_CD:_tc.fdW,
-      fundoBuf, cristaBuf, peExtBuf,
-      A_pe_total, V_limpeza, V_bota, n_bota, n_limp,
+      z_t_A:sAB.zL, z_t_B:sAB.zR, z_t_C:sCD.zL, z_t_D:sCD.zR, h_at_A:sAB.maxFill, h_at_C:sCD.maxFill,
+      pt_A:sAB.ptL, pt_B:sAB.ptR, pt_C:sCD.ptL, pt_D:sCD.ptR, secAB:sAB, secCD:sCD,
+      fundoBuf, cristaBuf, cristaIntBuf, peExtBuf, naPoly,
+      A_pe_total, A_ref:Aref, V_limpeza, V_bota, V_import, n_bota, n_import, n_limp,
+      terrSrc:terrModel.src, terrForaPct:terrModel.foraPct||0, gridC:c, tMin, tMax,
+      shift:sh, aviso,
     };
 
     mostrarResultados();
     desenharOverlays();
     marcarCortes();
     gerarCortesSVG();
-    setStatus('Dimensionamento concluído ✓','ok');
+    const modoTxt={eq:'⚖ Corte/aterro equalizado',crista:'Crista na cota informada',max:'NA na cota mais alta do terreno'}[p.cotaModo];
+    setStatus(aviso||(modoTxt+' ✓ — crista '+z_crista.toFixed(2)+' m · saldo '+(bal>0?'+':'')+fmt(bal)+' m³'),aviso?'err':'ok');
   }catch(e){
     console.error(e);setStatus('Erro: '+e.message,'err');
   }finally{
     $('btnDim').disabled=false;$('btnDim').textContent='⚙ Dimensionar Reservatório';
   }
 }
+
+// Botão "Equalizar": recalcula com a cota da crista em modo equalizado (usa o terreno em cache)
+function equalizarTerra(){
+  if(!resultado){alert('Dimensione o reservatório primeiro.');return;}
+  $('pCotaModo').value='eq';atualizarCotaModo();dimensionar();
+}
+
+// ── Levantamento topográfico importado (DXF de curvas/pontos ou CSV de pontos) ──
+// UTM (SIRGAS 2000 / WGS84) → geográficas
+function utmToLL(E,N,zone,sul){
+  const a=6378137,f=1/298.257222101,e2=f*(2-f),ep2=e2/(1-e2),k0=0.9996;
+  const x=E-500000,y=sul?N-10000000:N;
+  const m=y/k0,mu=m/(a*(1-e2/4-3*e2*e2/64-5*e2*e2*e2/256));
+  const e1=(1-Math.sqrt(1-e2))/(1+Math.sqrt(1-e2));
+  const p1=mu+(3*e1/2-27*e1**3/32)*Math.sin(2*mu)+(21*e1*e1/16-55*e1**4/32)*Math.sin(4*mu)+(151*e1**3/96)*Math.sin(6*mu)+(1097*e1**4/512)*Math.sin(8*mu);
+  const s=Math.sin(p1),c=Math.cos(p1),t=Math.tan(p1);
+  const N1=a/Math.sqrt(1-e2*s*s),R1=a*(1-e2)/Math.pow(1-e2*s*s,1.5),C1=ep2*c*c,T1=t*t,D=x/(N1*k0);
+  const lat=p1-(N1*t/R1)*(D*D/2-(5+3*T1+10*C1-4*C1*C1-9*ep2)*D**4/24+(61+90*T1+298*C1+45*T1*T1-252*ep2-3*C1*C1)*D**6/720);
+  const lng=(D-(1+2*T1+C1)*D**3/6+(5-2*C1+28*T1-3*C1*C1+8*ep2+24*T1*T1)*D**5/120)/c;
+  return{lat:lat*180/Math.PI,lng:(zone*6-183)+lng*180/Math.PI};
+}
+function zonaUTMpadrao(){
+  let lat,lng;
+  if(refPoly){const c=turf.centroid(refPoly).geometry.coordinates;lng=c[0];lat=c[1];}
+  else{const c=map.getCenter();lat=c.lat;lng=c.lng;}
+  return{zone:Math.floor((lng+180)/6)+1,sul:lat<0};
+}
+// DXF ASCII: coleta vértices com cota de LWPOLYLINE (cód. 38), POLYLINE/VERTEX, LINE, POINT,
+// INSERT (blocos de pontos), 3DFACE e SPLINE. Polilinhas são adensadas a cada ~2 m (melhor TIN de curvas).
+function parseDXFpts(txt){
+  const L=txt.split(/\r?\n/);const out=[];
+  let i=0;while(i<L.length-1&&!(L[i].trim()==='2'&&L[i+1].trim()==='ENTITIES'))i++;
+  if(i>=L.length-1)i=0;
+  const ents=[];let cur=null;
+  for(;i<L.length-1;i+=2){
+    const code=parseInt(L[i]),val=L[i+1].trim();
+    if(code===0){if(cur)ents.push(cur);if(val==='ENDSEC'||val==='EOF'){cur=null;break;}cur={t:val,g:[]};}
+    else if(cur)cur.g.push([code,val]);
+  }
+  if(cur)ents.push(cur);
+  const dens=(pts)=>{for(let k=0;k<pts.length;k++){out.push(pts[k]);if(k<pts.length-1){const A=pts[k],B=pts[k+1],d=Math.hypot(B[0]-A[0],B[1]-A[1]),n=Math.floor(d/2);for(let m=1;m<n;m++){const u=m/n;out.push([A[0]+(B[0]-A[0])*u,A[1]+(B[1]-A[1])*u,A[2]+(B[2]-A[2])*u]);}}}};
+  let poly=null;
+  for(const e of ents){
+    const g=e.g,num=c=>{const f=g.find(q=>q[0]===c);return f?parseFloat(f[1]):NaN;};
+    if(e.t==='LWPOLYLINE'){
+      const z=num(38)||0,pts=[];let x=null;
+      for(const[c,v]of g){if(c===10)x=parseFloat(v);else if(c===20&&x!==null){pts.push([x,parseFloat(v),z]);x=null;}}
+      if((num(70)&1)&&pts.length>2)pts.push(pts[0]);dens(pts);
+    }else if(e.t==='POLYLINE'){poly={pts:[],z:num(30)||0,closed:(num(70)&1)};}
+    else if(e.t==='VERTEX'&&poly){const z=num(30);poly.pts.push([num(10),num(20),isNaN(z)?poly.z:(z||poly.z)]);}
+    else if(e.t==='SEQEND'&&poly){if(poly.closed&&poly.pts.length>2)poly.pts.push(poly.pts[0]);dens(poly.pts);poly=null;}
+    else if(e.t==='LINE'){dens([[num(10),num(20),num(30)||0],[num(11),num(21),num(31)||0]]);}
+    else if(e.t==='POINT'||e.t==='INSERT'){out.push([num(10),num(20),num(30)||0]);}
+    else if(e.t==='3DFACE'){for(const k of[0,1,2,3]){const x=num(10+k),y=num(20+k),z=num(30+k);if(!isNaN(x))out.push([x,y,z||0]);}}
+    else if(e.t==='SPLINE'){const pts=[];let x=null,y=null;const fit=g.some(q=>q[0]===11);const cx=fit?11:10;
+      for(const[c,v]of g){if(c===cx)x=parseFloat(v);else if(c===cx+10)y=parseFloat(v);else if(c===cx+20&&x!==null){pts.push([x,y,parseFloat(v)]);x=null;}}dens(pts);}
+  }
+  return out.filter(q=>isFinite(q[0])&&isFinite(q[1])&&isFinite(q[2]));
+}
+// CSV/TXT de pontos: aceita "P,N,E,Z", "E;N;Z", "lat,lng,z" etc. (detecta pela magnitude)
+function parseCSVpts(txt){
+  const out=[];
+  txt.split(/\r?\n/).forEach(line=>{
+    line=line.trim();if(!line||/^[#;\/]/.test(line))return;
+    let f=/[;\t]/.test(line)?line.split(/[;\t]+/).map(s=>s.trim().replace(',','.')):line.split(/[,\s]+/);
+    const nums=[];f.forEach((s,ix)=>{const v=parseFloat(s);if(s!==''&&isFinite(v)&&/^-?\d/.test(s))nums.push({v,ix});});
+    if(nums.length<3)return;
+    const iN=nums.findIndex(q=>Math.abs(q.v)>=1e6&&Math.abs(q.v)<1e7),iE=nums.findIndex(q=>Math.abs(q.v)>=1e5&&Math.abs(q.v)<1e6);
+    if(iN>=0&&iE>=0){const iz=Math.max(iN,iE)+1;if(iz<nums.length)out.push([nums[iE].v,nums[iN].v,nums[iz].v]);return;}
+    // geográficas: lat, lng, z  (ou lng, lat, z)
+    const g=nums.filter(q=>Math.abs(q.v)<=180&&String(f[q.ix]).includes('.'));
+    if(g.length>=2){const i0=nums.indexOf(g[0]),i1=nums.indexOf(g[1]);const iz=Math.max(i0,i1)+1;if(iz<nums.length){let la=g[0].v,lo=g[1].v;if(Math.abs(la)>90){[la,lo]=[lo,la];}out.push([lo,la,nums[iz].v,'geo']);}}
+  });
+  return out;
+}
+function importarTopo(input){
+  const file=input.files[0];if(!file)return;
+  const rd=new FileReader();
+  rd.onload=e=>{
+    try{
+      const txt=e.target.result,nome=file.name;
+      let raw=/\.dxf$/i.test(nome)?parseDXFpts(txt):parseCSVpts(txt);
+      raw=raw.filter(q=>Math.abs(q[2])>0.001&&q[2]>-500&&q[2]<9000);
+      if(raw.length<3)throw new Error('nenhum ponto com cota encontrado (no DXF as curvas precisam ter elevação; exporte o DWG como DXF ASCII).');
+      const{zone,sul}=zonaUTMpadrao();
+      const zoneIn=parseInt($('pUtmZona').value)||zone;
+      let pts=raw.map(q=>{
+        if(q[3]==='geo'||(Math.abs(q[0])<=180&&Math.abs(q[1])<=90))return{lat:q[1],lng:q[0],z:q[2]};
+        const ll=utmToLL(q[0],q[1],zoneIn,sul);return{lat:ll.lat,lng:ll.lng,z:q[2]};
+      });
+      // Se há polígono, descarta pontos muito longe da obra (carimbo, legenda, outras áreas do desenho)
+      if(refPoly){const bb=turf.bbox(bufOff(refPoly,400)||refPoly);pts=pts.filter(q=>q.lng>=bb[0]&&q.lng<=bb[2]&&q.lat>=bb[1]&&q.lat<=bb[3]);}
+      if(pts.length<3)throw new Error('os pontos não caem perto do contorno — confira a zona UTM ('+zoneIn+(sul?'S':'N')+').');
+      // remove duplicados
+      const seen=new Set();pts=pts.filter(q=>{const k=q.lat.toFixed(7)+','+q.lng.toFixed(7);if(seen.has(k))return false;seen.add(k);return true;});
+      topoPts=pts;topoNome=nome;terrModel=null;
+      const zs=pts.map(q=>q.z);
+      $('topoInfo').innerHTML='📄 '+nome+'<br>'+fmt(pts.length)+' pontos · cotas '+Math.min(...zs).toFixed(2)+' a '+Math.max(...zs).toFixed(2)+' m';
+      $('topoInfo').style.display='block';
+      if(topoLayer)topoLayer.remove();
+      const step=Math.max(1,Math.floor(pts.length/3000));
+      topoLayer=L.layerGroup(pts.filter((_,i)=>i%step===0).map(q=>L.circleMarker([q.lat,q.lng],{radius:1.5,color:'#ffeb3b',weight:0,fillOpacity:.8,interactive:false}))).addTo(map);
+      if(!refPoly)map.fitBounds(L.latLngBounds(pts.map(q=>[q.lat,q.lng])),{padding:[30,30]});
+      setStatus('Levantamento carregado ('+fmt(pts.length)+' pontos). O cálculo vai usar este terreno no lugar do Google.','ok');
+    }catch(err){setStatus('Topografia: '+err.message,'err');}
+    input.value='';
+  };
+  rd.readAsText(file);
+}
+let topoLayer=null;
+function atualizarTopoModo(){
+  const arq=$('pTopo').value==='arquivo';
+  $('secTopoArq').style.display=arq?'block':'none';
+  $('secTopoGoogle').style.display=arq?'none':'block';
+  if(topoLayer){if(arq)topoLayer.addTo(map);else topoLayer.remove();}
+}
+function atualizarCotaModo(){
+  const m=$('pCotaModo').value;
+  $('rowCrista').style.display=m==='crista'?'block':'none';
+  $('rowNaAbove').style.display=m==='max'?'block':'none';
+}
+
+// ── Limpar overlays ───────────────────────────────────────────────────────────
+function limparOverlays(){overlayLayers.forEach(l=>l.remove());overlayLayers=[];}
+function limparCorteMarkers(){corteMarkers.forEach(m=>m.remove());corteMarkers=[];corteLines.forEach(l=>l.remove());corteLines=[];}
 
 // ── Hachura SVG no mapa ───────────────────────────────────────────────────────
 function injetarHachura(){
@@ -1057,11 +1254,23 @@ function desenharOverlays(){
     const lyr=L.polygon(coords,{color:'#1b5e20',fill:true,fillColor:'#4caf50',fillOpacity:.38,weight:2,dashArray:'7,4',opacity:.9}).addTo(map);
     applyHatch(lyr,'hPE'); overlayLayers.push(lyr);
   }
-  // Crista — marrom (simula terra compactada)
+  // Crista — marrom (anel entre a borda externa e a interna)
   if(r.cristaBuf){
     const coords=r.cristaBuf.geometry.coordinates[0].map(c=>[c[1],c[0]]);
-    const lyr=L.polygon(coords,{color:'#4e342e',fill:true,fillColor:'#8d6e45',fillOpacity:.50,weight:2.5,opacity:.95}).addTo(map);
+    const rings=[coords];
+    if(r.cristaIntBuf)rings.push(r.cristaIntBuf.geometry.coordinates[0].map(c=>[c[1],c[0]]));
+    const lyr=L.polygon(rings,{color:'#4e342e',fill:true,fillColor:'#8d6e45',fillOpacity:.50,weight:2.5,opacity:.95}).addTo(map);
     applyHatch(lyr,'hCR'); overlayLayers.push(lyr);
+  }
+  // Talude interno acima do NA (borda livre) — entre o NA e a crista interna
+  if(r.cristaIntBuf){
+    const lyr=L.polygon([r.cristaIntBuf.geometry.coordinates[0].map(c=>[c[1],c[0]]),r.naPoly.geometry.coordinates[0].map(c=>[c[1],c[0]])],{color:'#795548',weight:1,fillColor:'#a1887f',fillOpacity:.35}).addTo(map);
+    overlayLayers.push(lyr);
+  }
+  // Polígono de entrada (KML), quando não é o próprio espelho
+  if(refPoly&&r.p.role!=='na'){
+    const lyr=L.polygon(refPoly.geometry.coordinates[0].map(c=>[c[1],c[0]]),{color:'#ffffff',weight:1.6,dashArray:'3,5',fill:false,opacity:.9,interactive:false}).addTo(map);
+    overlayLayers.push(lyr);
   }
   // Espelho NA
   if(polyLayer){
@@ -1082,6 +1291,7 @@ function desenharOverlays(){
     +`<div><span style="display:inline-block;width:16px;height:8px;background:#0d47a1;border:1.5px solid #1565c0;vertical-align:middle;margin-right:5px;"></span>Fundo</div>`
     +`<div><span style="display:inline-block;width:16px;height:3px;background:#8d6e45;vertical-align:middle;margin-right:5px;margin-top:3px;"></span>Crista</div>`
     +`<div><span style="display:inline-block;width:16px;height:0;border-top:2px dashed #1b5e20;vertical-align:middle;margin-right:5px;margin-top:5px;"></span>Talude externo</div>`
+    +(r.p.role!=='na'?`<div><span style="display:inline-block;width:16px;height:0;border-top:2px dotted #fff;vertical-align:middle;margin-right:5px;margin-top:5px;"></span>Polígono do KML</div>`:'')
     +`<div style="color:#c62828;">— — A-B (longitudinal)</div>`
     +`<div style="color:#1565c0;">— — C-D (transversal)</div>`;
   leg.style.display='block';
@@ -1105,316 +1315,152 @@ function marcarCortes(){
 
 // ── Resultados (sidebar) ──────────────────────────────────────────────────────
 function mostrarResultados(){
-  const r=resultado;
+  const r=resultado,p=r.p;
   const balancoClass=r.balanco>0?'pos':'neg';
-  const balancoTxt=(r.balanco>0?'+':'')+fmt(r.balanco)+' m³ '+(r.balanco>0?'(excedente)':'(importar)');
-
+  const balancoTxt=(r.balanco>0?'+':'')+fmt(r.balanco)+' m³ '+(Math.abs(r.balanco)<Math.max(50,r.Vcut*0.01)?'(equilibrado)':r.balanco>0?'(sobra)':'(falta)');
   function row(lbl,val,cls='',indent=false){
-    return `<div class="res-row${indent?' indent':''}">`
-      +`<span class="res-lbl">${lbl}</span>`
-      +`<span class="res-val${cls?' '+cls:''}">${val}</span></div>`;
+    return `<div class="res-row${indent?' indent':''}"><span class="res-lbl">${lbl}</span><span class="res-val${cls?' '+cls:''}">${val}</span></div>`;
   }
   function cat(t){return `<div class="res-cat">${t}</div>`;}
-
+  const roleTxt=calcMode===1?'Espelho d\'água desenhado':ROLE_NOME[p.role];
+  const cotaTxt={eq:'Equalizada (corte = aterro × '+p.Fc.toFixed(2)+')',crista:'Crista informada',max:'NA na cota mais alta'}[p.cotaModo];
+  let avisoTerr='';
+  if(r.terrForaPct>0.25&&p.topo==='arquivo')avisoTerr=`<div style="font-size:10px;color:#ffcc80;margin:4px 0;">⚠ ${Math.round(r.terrForaPct*100)}% da área de cálculo fica fora do levantamento (cota extrapolada).</div>`;
   $('boxRes').innerHTML=
-    cat('Parâmetros do Projeto')
-    +row('Talude interno','1 : '+r.p.Ti)
-    +row('Talude externo','1 : '+r.p.Te)
-    +row('Largura da crista',r.p.Lc.toFixed(1)+' m')
-    +row('Borda livre',r.p.BL.toFixed(1)+' m')
-    +row('Empolamento Fe',r.p.Fe.toFixed(2))
-    +row('Compactação FC',r.p.Fc.toFixed(2)+' ('+r.comp_pct+'%)')
-
-    +cat('Geometria')
-    +row('Profundidade total',r.h_prof.toFixed(2)+' m')
-    +row('Altura de escavação',r.h_esc_avg.toFixed(2)+' m')
-    +row('Altura de aterro',r.h_at_avg.toFixed(2)+' m')
-    +row('Área do fundo',fmt(r.Af)+' m²')
-    +row('Área do espelho máx',fmt(r.Ae)+' m²')
-
+    (r.aviso?`<div style="font-size:10.5px;color:#ef9a9a;margin-bottom:5px;">${r.aviso}</div>`:'')
+    +cat('Base do cálculo')
+    +row('Polígono',roleTxt)
+    +row('Cota',cotaTxt)
+    +row('Terreno',r.terrSrc)
+    +row('Terreno na obra',r.tMin.toFixed(2)+' a '+r.tMax.toFixed(2)+' m')
+    +avisoTerr
     +cat('Cotas de Elevação')
-    +row('Cota do fundo',r.z_fundo.toFixed(2)+' m')
-    +row('Cota do terreno',r.z_terreno.toFixed(2)+' m')
-    +row('Cota da crista',r.z_crista.toFixed(2)+' m')
-    +row('NA normal',r.z_na.toFixed(2)+' m')
-
-    +cat('Volumes')
-    +row('Volume total',fmt(r.Vtotal_calc)+' m³')
+    +row('Crista',r.z_crista.toFixed(2)+' m')
+    +row('NA máximo',r.z_na.toFixed(2)+' m')
+    +row('Fundo',r.z_fundo.toFixed(2)+' m')
+    +row('Profundidade total',r.h_prof.toFixed(2)+' m')
+    +cat('Volumes de Água')
+    +row('Volume total (até o NA)',fmt(r.Vtotal_calc)+' m³')
     +row('Volume morto (h='+r.h_m.toFixed(2)+' m)',fmt(r.Vmort)+' m³')
-    +row('Volume útil',fmt(r.Vutil_calc)+' m³')
-
+    +row('Volume útil',fmt(r.Vutil_calc)+' m³','tot')
     +cat('Movimentação de Terra')
-    +row('Corte — TIN',fmt(r.Vcut)+' m³')
-    +row('Aterro — TIN',fmt(r.Vfill_tin)+' m³')
-    +row('+ Compactação ('+r.comp_pct+'%)','+'+fmt(r.Vfill_delta)+' m³','sub',true)
-    +`<div class="res-row subtot"><span class="res-lbl">= Aterro necessário</span><span class="res-val">${fmt(r.Vfill_nec)} m³</span></div>`
+    +row('Corte (no corte)',fmt(r.Vcut)+' m³')
+    +row('Aterro compactado',fmt(r.Vfill_tin)+' m³')
+    +(r.V_co>0?row('inclui cut-off ('+fmt(r.Lcl)+' m)',fmt(r.V_co)+' m³','sub',true):'')
+    +row('× fator corte/aterro '+p.Fc.toFixed(2),'= '+fmt(r.Vfill_nec)+' m³ de corte','sub',true)
     +`<div class="res-row"><span class="res-lbl">Saldo de material</span><span class="res-val ${balancoClass}">${balancoTxt}</span></div>`
-
+    +row('Maior corte',r.h_cut_max.toFixed(2)+' m')
+    +row('Alteamento máximo',r.h_fill_max.toFixed(2)+' m')
+    +row('Corte médio / aterro médio',r.h_esc_avg.toFixed(2)+' / '+r.h_at_avg.toFixed(2)+' m')
+    +cat('Áreas')
+    +row('Fundo',fmt(r.Af)+' m²')
+    +row('Espelho d\'água (NA)',fmt(r.Ae)+' m²')
+    +row('Talude interno (projeção)',fmt(r.A_talInt)+' m²')
+    +row('Crista ('+p.Lc.toFixed(1)+' m)',fmt(r.A_crista)+' m²')
+    +row('Área total utilizada',fmt(r.A_pe_total)+' m²')
+    +(calcMode===2&&p.role==='toe'?row('área do KML (pé)',fmt(r.A_ref)+' m²','sub',true):'')
+    +row('Talude externo (grama)',fmt(r.A_talExt)+' m²')
     +cat('Geomembrana')
     +row('Fundo',fmt(r.A_fundo)+' m²')
-    +row('Talude interno',fmt(r.A_talude)+' m²')
-    +row('Borda de fixação',fmt(r.A_borda)+' m²')
-    +`<div class="res-row subtot"><span class="res-lbl">+ Subtotal líquido</span><span class="res-val sub">${fmt(r.A_subtotal)} m²</span></div>`
-    +row('+ Sobreposição (3,5%)','+'+fmt(r.A_sobreposi)+' m²','sub',true)
-    +row('+ Sobra (10%)','+'+fmt(r.A_sobra)+' m²','sub',true)
+    +row('Talude interno (inclinado)',fmt(r.A_talude)+' m²')
+    +row('Ancoragem (1,0 m)',fmt(r.A_borda)+' m²')
+    +row('+ Sobreposição 3,5% + sobra 10%','+'+fmt(r.A_sobreposi+r.A_sobra)+' m²','sub',true)
     +`<div class="res-row"><span class="res-lbl" style="font-weight:700;color:#e0e0e0;">Total</span><span class="res-val tot">${fmt(r.A_total)} m²</span></div>`
-
     +cat('Limpeza e Transporte')
-    +row('Camada vegetal',r.p.h_limp.toFixed(2)+' m')
-    +row('Volume de limpeza',fmt(r.V_limpeza)+' m³')
-    +row('Área total (c/ taludes)',fmt(r.A_pe_total)+' m²')
-    +row('Volume por caminhão',r.p.V_caminhao+' m³')
-    +(r.n_bota>0?`<div class="res-row"><span class="res-lbl">Bota-fora excedente</span><span class="res-val pos">${r.n_bota} caminhões</span></div>`:'')
-    +row('Transporte limpeza',r.n_limp+' caminhões');
-
+    +row('Limpeza ('+p.h_limp.toFixed(2)+' m)',fmt(r.V_limpeza)+' m³'+(p.limpBal?' (descontada)':''))
+    +(r.n_bota>0?row('Bota-fora (empolado ×'+p.Fe.toFixed(2)+')',r.n_bota+' caminhões','pos'):'')
+    +(r.n_import>0?row('Importar (empolado ×'+p.Fe.toFixed(2)+')',r.n_import+' caminhões','neg'):'')
+    +row('Transporte da limpeza',r.n_limp+' caminhões');
   $('secRes').style.display='';
   $('secPDF').style.display='';
 }
 
-// ── SVG Corte Transversal (seção completa A→B) ───────────────────────────────
-function svgCorte(id, titleStr, ptLabelL, ptLabelR, z_tL, z_tR, r, terrainProfile, fdWReal){
-  var p=r.p, Ti=p.Ti, Te=p.Te, Lc=p.Lc, BL=p.BL;
-  var H=r.H, zNa=r.z_na, zCr=r.z_crista, zFd=r.z_fundo;
-  var h_atL=Math.max(0,zCr-z_tL), h_atR=Math.max(0,zCr-z_tR);
-  // Largura do fundo NESTA direção do corte — usa a corda real (fdWReal) quando disponível;
-  // o diâmetro circular-equivalente (2·√(Af/π)) é só um último recurso (reservatório alongado
-  // tem fundo bem mais largo num eixo que no outro, um valor circular único não representa isso).
-  var fd_w=(fdWReal&&fdWReal>0)?fdWReal:2*Math.max(4,Math.sqrt(r.Af/Math.PI));
-
-  // Coordenadas horizontais (m desde o pé externo esquerdo)
-  var x0=0, x1=h_atL*Te, x2=x1+Lc;
-  var x3=x2+(H+BL)*Ti, x4=x3+fd_w;
-  var x5=x4+(H+BL)*Ti, x6=x5+Lc, x7=x6+h_atR*Te;
-  var xNaL=x2+BL*Ti, xNaR=x4+H*Ti;
-  // Onde o terreno intersecta o talude interno (para linha de terreno)
-  var xTL=Math.min(x2+h_atL*Ti,x3), xTR=Math.max(x5-h_atR*Ti,x4);
-
-  // Canvas SVG
-  var W=760, SH=338, pt_=44, pb_=90, pl_=60, pr_=118;
-  var plotW=W-pl_-pr_, plotH=SH-pt_-pb_;
-  var zMin=Math.min(zFd,z_tL,z_tR)-2.8, zMax=zCr+3.0, zSp=zMax-zMin;
-  var xTot=Math.max(x7,1);
-  function sx(xm){return pl_+plotW*xm/xTot;}
-  function sy(z){return pt_+plotH*(1-(z-zMin)/zSp);}
-
-  var X0=sx(x0),X1=sx(x1),X2=sx(x2),X3=sx(x3),X4=sx(x4);
-  var X5=sx(x5),X6=sx(x6),X7=sx(x7);
-  var XNL=sx(xNaL),XNR=sx(xNaR),XTL=sx(xTL),XTR=sx(xTR);
-  var Yc=sy(zCr),Yn=sy(zNa),Yf=sy(zFd),YtL=sy(z_tL),YtR=sy(z_tR),Ybot=pt_+plotH;
-
-  // Poligonal de terreno: plana até x2 (z_tL), perfil amostrado de x2 a x5, plana até x7 (z_tR)
-  var tPts=[[X0,YtL],[X2,YtL]];
-  if(terrainProfile&&terrainProfile.length>0){
-    terrainProfile.forEach(function(tp){
-      if(tp.frac>0&&tp.frac<1) tPts.push([sx(x2+tp.frac*(x5-x2)),sy(tp.elev)]);
-    });
-  }
-  tPts.push([X5,YtR],[X7,YtR]);
-  var tPtsStr=tPts.map(function(p){return p[0].toFixed(1)+','+p[1].toFixed(1);}).join(' ');
-  var tPtsRevStr=[...tPts].reverse().map(function(p){return p[0].toFixed(1)+','+p[1].toFixed(1);}).join(' ');
-
-  function mk(segs,close){
-    return segs.map(function(s,i){return(i?'L':'M')+s[0].toFixed(1)+','+s[1].toFixed(1);}).join(' ')+(close?' Z':'');
-  }
-
-  var uid='s'+id;
-  var out=['<svg viewBox="0 0 '+W+' '+SH+'" xmlns="http://www.w3.org/2000/svg" style="width:100%;display:block;background:#fff;font-family:Arial,sans-serif;">'];
-
-  out.push('<defs>');
-  // CORTE: fundo rosa + hachura 45°
-  out.push('<pattern id="hC'+uid+'" patternUnits="userSpaceOnUse" width="9" height="9" patternTransform="rotate(45 0 0)"><rect width="9" height="9" fill="#fdecea"/><line x1="4.5" y1="0" x2="4.5" y2="9" stroke="#e57373" stroke-width="2.8"/></pattern>');
-  // ATERRO: fundo azul-claro + hachura -45°
-  out.push('<pattern id="hA'+uid+'" patternUnits="userSpaceOnUse" width="9" height="9" patternTransform="rotate(-45 0 0)"><rect width="9" height="9" fill="#e8f0fe"/><line x1="4.5" y1="0" x2="4.5" y2="9" stroke="#5c85d6" stroke-width="2.8"/></pattern>');
-  // Marcadores de seta vermelha
-  out.push('<marker id="arR'+uid+'" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><polygon points="0 0,7 3.5,0 7" fill="#c62828"/></marker>');
-  out.push('<marker id="arL'+uid+'" markerWidth="7" markerHeight="7" refX="1" refY="3.5" orient="auto"><polygon points="7 0,0 3.5,7 7" fill="#c62828"/></marker>');
-  // Clip abaixo do terreno → CORTE (segue a poligonal de terreno)
-  out.push('<clipPath id="clipC'+uid+'"><polygon points="'+tPtsStr+' '+W+','+SH+' 0,'+SH+'"/></clipPath>');
-  // Clip acima do terreno → ATERRO
-  out.push('<clipPath id="clipA'+uid+'"><polygon points="0,0 '+W+',0 '+tPtsRevStr+'"/></clipPath>');
-  out.push('</defs>');
-  out.push('<rect width="'+W+'" height="'+SH+'" fill="#fff"/>');
-
-  // 1. Corpo — CORTE (rosa, clip abaixo do terreno = área escavada)
-  var bodyD=mk([[X0,YtL],[X1,Yc],[X2,Yc],[X3,Yf],[X4,Yf],[X5,Yc],[X6,Yc],[X7,YtR]],true);
-  out.push('<path d="'+bodyD+'" fill="url(#hC'+uid+')" clip-path="url(#clipC'+uid+')" stroke="none"/>');
-
-  // 2. Corpo — ATERRO (azul, clip acima do terreno = área aterrada)
-  out.push('<path d="'+bodyD+'" fill="url(#hA'+uid+')" clip-path="url(#clipA'+uid+')" stroke="none"/>');
-
-  // 3. Linha de terreno natural (dourada) — poligonal com ondulação real
-  out.push('<polyline points="'+tPtsStr+'" fill="none" stroke="#c4963a" stroke-width="2.5" stroke-linejoin="round"/>');
-
-  // 3b. Linha de NA — nível de alagamento
-  out.push('<line x1="'+XNL.toFixed(1)+'" y1="'+Yn.toFixed(1)+'" x2="'+XNR.toFixed(1)+'" y2="'+Yn.toFixed(1)+'" stroke="#1565c0" stroke-width="2.2" stroke-dasharray="10,4"/>');
-
-  // 3c. Volume morto
-  if(r.h_m>0.05){
-    var XMortL=sx(x3-r.h_m*Ti),XMortR=sx(x4+r.h_m*Ti),Ymort=sy(zFd+r.h_m);
-    out.push('<line x1="'+XMortL.toFixed(1)+'" y1="'+Ymort.toFixed(1)+'" x2="'+XMortR.toFixed(1)+'" y2="'+Ymort.toFixed(1)+'" stroke="#f57f17" stroke-width="2" stroke-dasharray="14,5"/>');
-  }
-
-  // 4. Perfil do talude (contorno azul escuro)
-  var pts=[X0,YtL,X1,Yc,X2,Yc,X3,Yf,X4,Yf,X5,Yc,X6,Yc,X7,YtR];
-  var ptStr='';for(var i=0;i<pts.length;i+=2)ptStr+=pts[i].toFixed(1)+','+pts[i+1].toFixed(1)+' ';
-  out.push('<polyline points="'+ptStr.trim()+'" fill="none" stroke="#1a237e" stroke-width="2.4" stroke-linejoin="round"/>');
-
-  // 5. Linhas de referência tracejadas + rótulos à direita
-  var refs=[
-    {z:zCr,c:'#8e24aa',d:'9,4',lbl:zCr.toFixed(2)+' Crista'},
-    {z:zNa,c:'#1565c0',d:'12,5',lbl:zNa.toFixed(2)+' NA norm.'},
-    {z:zFd,c:'#00838f',d:'6,4',lbl:zFd.toFixed(2)+' Fundo'}
-  ];
-  if(r.h_m>0.05) refs.push({z:zFd+r.h_m,c:'#f57f17',d:'14,5',lbl:(zFd+r.h_m).toFixed(2)+' V. morto'});
-  // Cotas podem ficar muito próximas (ex: Crista/NA separadas só pela borda livre) e os rótulos
-  // se sobrepõem. A linha tracejada fica na cota real; o RÓTULO é "desengrudado" com espaçamento
-  // mínimo, com um traço curto ligando-o de volta à linha quando precisa deslocar.
-  var visRefs=refs.map(function(rf){return{z:rf.z,c:rf.c,d:rf.d,lbl:rf.lbl,yTrue:sy(rf.z),y:sy(rf.z)};})
-    .filter(function(rf){return rf.yTrue>=pt_-8&&rf.yTrue<=Ybot+8;});
-  visRefs.sort(function(a,b){return a.y-b.y;});
-  var minSep=11;
-  for(var _i=1;_i<visRefs.length;_i++){if(visRefs[_i].y-visRefs[_i-1].y<minSep)visRefs[_i].y=visRefs[_i-1].y+minSep;}
-  for(var _i=visRefs.length-2;_i>=0;_i--){if(visRefs[_i+1].y-visRefs[_i].y<minSep)visRefs[_i].y=visRefs[_i+1].y-minSep;}
-  visRefs.forEach(function(rf){
-    out.push('<line x1="'+pl_+'" y1="'+rf.yTrue.toFixed(1)+'" x2="'+(W-pr_+2)+'" y2="'+rf.yTrue.toFixed(1)+'" stroke="'+rf.c+'" stroke-width="1" stroke-dasharray="'+rf.d+'"/>');
-    if(Math.abs(rf.y-rf.yTrue)>1.2){
-      out.push('<line x1="'+(W-pr_+2)+'" y1="'+rf.yTrue.toFixed(1)+'" x2="'+(W-pr_+7)+'" y2="'+rf.y.toFixed(1)+'" stroke="'+rf.c+'" stroke-width="0.8"/>');
-    }
-    out.push('<text x="'+(W-pr_+8)+'" y="'+(rf.y+3.2).toFixed(1)+'" font-size="9" fill="'+rf.c+'" font-weight="bold">'+rf.lbl+'</text>');
-  });
-
-  // 6. Rótulos de inclinação dos taludes
-  function slopeLabel(xa,ya,xb,yb,txt){
-    if(Math.abs(xb-xa)<18)return;
-    var mx=((xa+xb)/2).toFixed(1),my=((ya+yb)/2+6).toFixed(1);
-    out.push('<text x="'+mx+'" y="'+my+'" font-size="10" text-anchor="middle" fill="#1a237e" font-weight="bold">'+txt+'</text>');
-  }
-  if(h_atL>0.3)slopeLabel(X0,YtL,X1,Yc,'1:'+Te);
-  slopeLabel(X2,Yc,X3,Yf,'1:'+Ti);
-  slopeLabel(X4,Yf,X5,Yc,'1:'+Ti);
-  if(h_atR>0.3)slopeLabel(X6,Yc,X7,YtR,'1:'+Te);
-
-  // 7. Setas de cota — crista e dimensões horizontais
-  function arrow(xa,xb,y,lbl){
-    if(xb-xa<18)return;
-    out.push('<line x1="'+xa.toFixed(1)+'" y1="'+y+'" x2="'+xb.toFixed(1)+'" y2="'+y+'" stroke="#c62828" stroke-width="1.6" marker-start="url(#arL'+uid+')" marker-end="url(#arR'+uid+')"/>');
-    out.push('<line x1="'+xa.toFixed(1)+'" y1="'+(y-6)+'" x2="'+xa.toFixed(1)+'" y2="'+(y+6)+'" stroke="#c62828" stroke-width="1.2"/>');
-    out.push('<line x1="'+xb.toFixed(1)+'" y1="'+(y-6)+'" x2="'+xb.toFixed(1)+'" y2="'+(y+6)+'" stroke="#c62828" stroke-width="1.2"/>');
-    out.push('<text x="'+((xa+xb)/2).toFixed(1)+'" y="'+(y-5)+'" font-size="10" text-anchor="middle" fill="#c62828" font-weight="bold">'+lbl+'</text>');
-  }
-  // Crista esquerda e direita
-  if(X2-X1>18)arrow(X1,X2,Yc-18,Lc.toFixed(2)+' m');
-  if(X6-X5>18)arrow(X5,X6,Yc-18,Lc.toFixed(2)+' m');
-  // Dimensões individuais horizontais no fundo
-  function dim(xa,xb,y,lbl,clr){
-    var len=xb-xa;
-    out.push('<line x1="'+xa.toFixed(1)+'" y1="'+y+'" x2="'+xb.toFixed(1)+'" y2="'+y+'" stroke="'+clr+'" stroke-width="1.2"/>');
-    out.push('<line x1="'+xa.toFixed(1)+'" y1="'+(y-5)+'" x2="'+xa.toFixed(1)+'" y2="'+(y+5)+'" stroke="'+clr+'" stroke-width="1.2"/>');
-    out.push('<line x1="'+xb.toFixed(1)+'" y1="'+(y-5)+'" x2="'+xb.toFixed(1)+'" y2="'+(y+5)+'" stroke="'+clr+'" stroke-width="1.2"/>');
-    if(len>30){out.push('<text x="'+((xa+xb)/2).toFixed(1)+'" y="'+(y-7)+'" font-size="8.5" text-anchor="middle" fill="'+clr+'" font-weight="bold">'+lbl+'</text>');}
-    else if(len>10){out.push('<text x="'+((xa+xb)/2).toFixed(1)+'" y="'+(y+15)+'" font-size="7.5" text-anchor="middle" fill="'+clr+'" transform="rotate(-50,'+((xa+xb)/2).toFixed(1)+','+(y+15)+')">'+lbl+'</text>');}
-  }
-  // Linhas divisórias verticais entre segmentos
-  [X1,X2,X3,X4,X5,X6].forEach(function(xx){
-    out.push('<line x1="'+xx.toFixed(1)+'" y1="'+(Ybot+2)+'" x2="'+xx.toFixed(1)+'" y2="'+(Ybot+54)+'" stroke="#ddd" stroke-width="0.7" stroke-dasharray="2,2"/>');
-  });
-  // Cada segmento com cor própria
-  var yd=Ybot+42;
-  if(h_atL>0.1)dim(X0,X1,yd,(h_atL*Te).toFixed(2)+' m','#546e7a');
-  if(X2-X1>1)dim(X1,X2,yd,Lc.toFixed(2)+' m','#8d6e45');
-  dim(X2,X3,yd,((H+BL)*Ti).toFixed(2)+' m','#1565c0');
-  if(X4-X3>1)dim(X3,X4,yd,fd_w.toFixed(2)+' m','#00695c');
-  dim(X4,X5,yd,((H+BL)*Ti).toFixed(2)+' m','#1565c0');
-  if(X6-X5>1)dim(X5,X6,yd,Lc.toFixed(2)+' m','#8d6e45');
-  if(h_atR>0.1)dim(X6,X7,yd,(h_atR*Te).toFixed(2)+' m','#546e7a');
-  // Largura total — seta vermelha
-  var ytot=Ybot+68;
-  out.push('<line x1="'+X0.toFixed(1)+'" y1="'+ytot+'" x2="'+X7.toFixed(1)+'" y2="'+ytot+'" stroke="#c62828" stroke-width="1.5" marker-start="url(#arL'+uid+')" marker-end="url(#arR'+uid+')"/>');
-  out.push('<line x1="'+X0.toFixed(1)+'" y1="'+(ytot-6)+'" x2="'+X0.toFixed(1)+'" y2="'+(ytot+6)+'" stroke="#c62828" stroke-width="1.2"/>');
-  out.push('<line x1="'+X7.toFixed(1)+'" y1="'+(ytot-6)+'" x2="'+X7.toFixed(1)+'" y2="'+(ytot+6)+'" stroke="#c62828" stroke-width="1.2"/>');
-  out.push('<text x="'+((X0+X7)/2).toFixed(1)+'" y="'+(ytot-7)+'" font-size="10" text-anchor="middle" fill="#c62828" font-weight="bold">Largura total: '+x7.toFixed(2)+' m</text>');
-
-  // 8. Eixo Y (elevação)
-  out.push('<line x1="'+pl_+'" y1="'+pt_+'" x2="'+pl_+'" y2="'+Ybot+'" stroke="#ccc" stroke-width="0.9"/>');
-  out.push('<line x1="'+pl_+'" y1="'+Ybot+'" x2="'+(W-pr_)+'" y2="'+Ybot+'" stroke="#ccc" stroke-width="0.9"/>');
-  var yStep=Math.max(0.5,Math.round(zSp/8*2)/2);
-  for(var zz=Math.ceil(zMin*2)/2;zz<=zMax+0.01;zz+=yStep){
-    var yy=sy(zz); if(yy<pt_-1||yy>Ybot+1)continue;
-    out.push('<text x="'+(pl_-5)+'" y="'+(yy+3.5).toFixed(1)+'" font-size="9" text-anchor="end" fill="#444">'+zz.toFixed(1)+'</text>');
-    out.push('<line x1="'+pl_+'" y1="'+yy.toFixed(1)+'" x2="'+(pl_-3)+'" y2="'+yy.toFixed(1)+'" stroke="#999" stroke-width="0.9"/>');
-    if(yy>pt_+3&&yy<Ybot-3)out.push('<line x1="'+pl_+'" y1="'+yy.toFixed(1)+'" x2="'+(W-pr_)+'" y2="'+yy.toFixed(1)+'" stroke="#f0f0f0" stroke-width="0.6"/>');
-  }
-
-  // 9. Rótulos dos eixos
-  out.push('<text x="'+(pl_+plotW/2)+'" y="'+(SH-10)+'" font-size="10" text-anchor="middle" fill="#555">Distância (m)</text>');
-  out.push('<text x="14" y="'+(pt_+plotH/2)+'" font-size="10" text-anchor="middle" fill="#555" transform="rotate(-90,14,'+(pt_+plotH/2)+')">Elevação (m)</text>');
-
-  // 10. Título
-  out.push('<text x="'+pl_+'" y="'+(pt_-14)+'" font-size="11.5" font-weight="bold" fill="#1a237e">'+titleStr+'</text>');
-
-  // 11. Legenda horizontal no topo direito
-  var ll=230,lt=6;
-  var legW=r.h_m>0.05?530:470;
-  out.push('<rect x="'+(ll-4)+'" y="'+lt+'" width="'+legW+'" height="18" rx="3" fill="rgba(255,255,255,0.88)" stroke="#ccc" stroke-width="0.5"/>');
-  // Corte
-  out.push('<rect x="'+(ll+2)+'" y="'+(lt+4)+'" width="12" height="9" fill="url(#hC'+uid+')" stroke="#e57373" stroke-width="0.5"/>');
-  out.push('<text x="'+(ll+17)+'" y="'+(lt+13)+'" font-size="9" fill="#333">Corte</text>');
-  // Aterro
-  out.push('<rect x="'+(ll+62)+'" y="'+(lt+4)+'" width="12" height="9" fill="url(#hA'+uid+')" stroke="#5c85d6" stroke-width="0.5"/>');
-  out.push('<text x="'+(ll+77)+'" y="'+(lt+13)+'" font-size="9" fill="#333">Aterro</text>');
-  // Terreno nat.
-  out.push('<line x1="'+(ll+134)+'" y1="'+(lt+9)+'" x2="'+(ll+148)+'" y2="'+(lt+9)+'" stroke="#c4963a" stroke-width="2.2"/>');
-  out.push('<text x="'+(ll+151)+'" y="'+(lt+13)+'" font-size="9" fill="#333">Terreno nat.</text>');
-  // NA
-  out.push('<line x1="'+(ll+236)+'" y1="'+(lt+9)+'" x2="'+(ll+252)+'" y2="'+(lt+9)+'" stroke="#1565c0" stroke-width="2" stroke-dasharray="6,3"/>');
-  out.push('<text x="'+(ll+255)+'" y="'+(lt+13)+'" font-size="9" fill="#333">NA</text>');
-  // Perfil talude
-  out.push('<line x1="'+(ll+290)+'" y1="'+(lt+9)+'" x2="'+(ll+304)+'" y2="'+(lt+9)+'" stroke="#1a237e" stroke-width="2.4"/>');
-  out.push('<text x="'+(ll+307)+'" y="'+(lt+13)+'" font-size="9" fill="#333">Perfil talude</text>');
-  // V. morto (condicional)
-  if(r.h_m>0.05){
-    out.push('<line x1="'+(ll+400)+'" y1="'+(lt+9)+'" x2="'+(ll+414)+'" y2="'+(lt+9)+'" stroke="#f57f17" stroke-width="2" stroke-dasharray="7,3"/>');
-    out.push('<text x="'+(ll+417)+'" y="'+(lt+13)+'" font-size="9" fill="#333">V. morto</text>');
-  }
-
-  // 12. Rótulos dos pontos (A/B ou C/D)
-  out.push('<text x="'+X0.toFixed(1)+'" y="'+(Ybot+14)+'" font-size="13" text-anchor="middle" font-weight="bold" fill="#c62828">'+ptLabelL+'</text>');
-  out.push('<text x="'+X7.toFixed(1)+'" y="'+(Ybot+14)+'" font-size="13" text-anchor="middle" font-weight="bold" fill="#c62828">'+ptLabelR+'</text>');
-
-  out.push('</svg>');
-  return out.join('\n');
+// ── SVG Corte Transversal — perfil REAL (terreno × projeto amostrados a cada 0,5 m) ──
+function svgCorte(id, titleStr, ptLabelL, ptLabelR, z_tL, z_tR, r){
+  const sec=(ptLabelL==='A'?r.secAB:r.secCD);
+  if(!sec||!sec.pts||sec.pts.length<2)return '<div style="color:#c62828">Seção indisponível</div>';
+  const p=r.p,zNa=r.z_na,zCr=r.z_crista,zFd=r.z_fundo,P=sec.pts;
+  const W=760,SH=338,pt_=44,pb_=74,pl_=60,pr_=118,plotW=W-pl_-pr_,plotH=SH-pt_-pb_;
+  let zMin=Infinity,zMax=-Infinity;P.forEach(q=>{zMin=Math.min(zMin,q.T,q.zd);zMax=Math.max(zMax,q.T,q.zd);});
+  zMin=Math.min(zMin,zFd)-1.5;zMax=Math.max(zMax,zCr)+2.0;
+  // exagero vertical automático (o reservatório é muito mais largo que fundo)
+  const xMin=P[0].x,xMax=P[P.length-1].x,xTot=xMax-xMin,zSp=zMax-zMin;
+  const sx=xm=>pl_+plotW*(xm-xMin)/xTot,sy=z=>pt_+plotH*(1-(z-zMin)/zSp),Ybot=pt_+plotH;
+  const f1=v=>v.toFixed(1);
+  const tStr=P.map(q=>f1(sx(q.x))+','+f1(sy(q.T))).join(' ');
+  const dStr=P.map(q=>f1(sx(q.x))+','+f1(sy(q.zd))).join(' ');
+  const dRev=[...P].reverse().map(q=>f1(sx(q.x))+','+f1(sy(q.zd))).join(' ');
+  const tRev=[...P].reverse().map(q=>f1(sx(q.x))+','+f1(sy(q.T))).join(' ');
+  const uid='s'+id,o=[];
+  o.push('<svg viewBox="0 0 '+W+' '+SH+'" xmlns="http://www.w3.org/2000/svg" style="width:100%;display:block;background:#fff;font-family:Arial,sans-serif;">');
+  o.push('<defs>');
+  o.push('<pattern id="hC'+uid+'" patternUnits="userSpaceOnUse" width="9" height="9" patternTransform="rotate(45 0 0)"><rect width="9" height="9" fill="#fdecea"/><line x1="4.5" y1="0" x2="4.5" y2="9" stroke="#e57373" stroke-width="2.8"/></pattern>');
+  o.push('<pattern id="hA'+uid+'" patternUnits="userSpaceOnUse" width="9" height="9" patternTransform="rotate(-45 0 0)"><rect width="9" height="9" fill="#e8f0fe"/><line x1="4.5" y1="0" x2="4.5" y2="9" stroke="#5c85d6" stroke-width="2.8"/></pattern>');
+  o.push('<marker id="arR'+uid+'" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><polygon points="0 0,7 3.5,0 7" fill="#c62828"/></marker>');
+  o.push('<marker id="arL'+uid+'" markerWidth="7" markerHeight="7" refX="1" refY="3.5" orient="auto"><polygon points="7 0,0 3.5,7 7" fill="#c62828"/></marker>');
+  o.push('<clipPath id="clipC'+uid+'"><polygon points="'+tStr+' '+f1(sx(xMax))+','+SH+' '+f1(sx(xMin))+','+SH+'"/></clipPath>');
+  o.push('<clipPath id="clipA'+uid+'"><polygon points="'+f1(sx(xMin))+',0 '+f1(sx(xMax))+',0 '+tRev+'"/></clipPath>');
+  o.push('</defs><rect width="'+W+'" height="'+SH+'" fill="#fff"/>');
+  // Água até o NA (só onde o projeto está abaixo do NA, dentro do reservatório)
+  {let seg=[],segs=[];P.forEach(q=>{if(q.zd<zNa-0.01&&q.obra)seg.push(q);else{if(seg.length>1)segs.push(seg);seg=[];}});if(seg.length>1)segs.push(seg);
+   segs.forEach(sg=>{const pts=sg.map(q=>f1(sx(q.x))+','+f1(sy(q.zd))).join(' ');o.push('<polygon points="'+f1(sx(sg[0].x))+','+f1(sy(zNa))+' '+pts+' '+f1(sx(sg[sg.length-1].x))+','+f1(sy(zNa))+'" fill="#bbdefb" opacity=".55"/>');});}
+  // Corte (entre as linhas, abaixo do terreno) e aterro (entre as linhas, acima do terreno)
+  const between='<polygon points="'+tStr+' '+dRev+'" fill-rule="evenodd" ';
+  o.push(between+'fill="url(#hC'+uid+')" clip-path="url(#clipC'+uid+')"/>');
+  o.push(between+'fill="url(#hA'+uid+')" clip-path="url(#clipA'+uid+')"/>');
+  o.push('<polyline points="'+tStr+'" fill="none" stroke="#c4963a" stroke-width="2.2" stroke-linejoin="round"/>');
+  o.push('<polyline points="'+dStr+'" fill="none" stroke="#1a237e" stroke-width="2.2" stroke-linejoin="round"/>');
+  // Referências
+  const refs=[{z:zCr,c:'#8e24aa',d:'9,4',lbl:zCr.toFixed(2)+' Crista'},{z:zNa,c:'#1565c0',d:'12,5',lbl:zNa.toFixed(2)+' NA máx.'},{z:zFd,c:'#00838f',d:'6,4',lbl:zFd.toFixed(2)+' Fundo'}];
+  if(r.h_m>0.05)refs.push({z:zFd+r.h_m,c:'#f57f17',d:'14,5',lbl:(zFd+r.h_m).toFixed(2)+' V. morto'});
+  const vr=refs.map(q=>({...q,yT:sy(q.z),y:sy(q.z)})).sort((a,b)=>a.y-b.y);
+  for(let i=1;i<vr.length;i++)if(vr[i].y-vr[i-1].y<11)vr[i].y=vr[i-1].y+11;
+  for(let i=vr.length-2;i>=0;i--)if(vr[i+1].y-vr[i].y<11)vr[i].y=vr[i+1].y-11;
+  vr.forEach(q=>{o.push('<line x1="'+pl_+'" y1="'+f1(q.yT)+'" x2="'+(W-pr_+2)+'" y2="'+f1(q.yT)+'" stroke="'+q.c+'" stroke-width=".8" stroke-dasharray="'+q.d+'" opacity=".7"/>');
+    if(Math.abs(q.y-q.yT)>1.2)o.push('<line x1="'+(W-pr_+2)+'" y1="'+f1(q.yT)+'" x2="'+(W-pr_+7)+'" y2="'+f1(q.y)+'" stroke="'+q.c+'" stroke-width=".8"/>');
+    o.push('<text x="'+(W-pr_+8)+'" y="'+f1(q.y+3.2)+'" font-size="9" fill="'+q.c+'" font-weight="bold">'+q.lbl+'</text>');});
+  // Maior aterro e maior corte da seção
+  let iF=-1,iC=-1,mF=0,mC=0;P.forEach((q,i)=>{if(q.zd-q.T>mF){mF=q.zd-q.T;iF=i;}if(q.T-q.zd>mC){mC=q.T-q.zd;iC=i;}});
+  const vlab=(i,txt,clr)=>{const q=P[i],X=sx(q.x),y1=sy(q.T),y2=sy(q.zd);o.push('<line x1="'+f1(X)+'" y1="'+f1(y1)+'" x2="'+f1(X)+'" y2="'+f1(y2)+'" stroke="'+clr+'" stroke-width="1.4"/>');o.push('<text x="'+f1(X+4)+'" y="'+f1((y1+y2)/2+3)+'" font-size="9.5" fill="'+clr+'" font-weight="bold">'+txt+'</text>');};
+  if(iF>=0&&mF>0.3)vlab(iF,'aterro '+mF.toFixed(2)+' m','#1e40af');
+  if(iC>=0&&mC>0.3)vlab(iC,'corte '+mC.toFixed(2)+' m','#b71c1c');
+  // Largura total entre os pés
+  const iA=P.findIndex(q=>q.obra),iB=P.length-1-[...P].reverse().findIndex(q=>q.obra);
+  if(iA>=0){const XA=sx(P[iA].x),XB=sx(P[iB].x),yt=Ybot+46;
+    o.push('<line x1="'+f1(XA)+'" y1="'+yt+'" x2="'+f1(XB)+'" y2="'+yt+'" stroke="#c62828" stroke-width="1.5" marker-start="url(#arL'+uid+')" marker-end="url(#arR'+uid+')"/>');
+    o.push('<text x="'+f1((XA+XB)/2)+'" y="'+(yt-6)+'" font-size="10" text-anchor="middle" fill="#c62828" font-weight="bold">Largura total (pé a pé): '+(P[iB].x-P[iA].x).toFixed(1)+' m</text>');
+    o.push('<text x="'+f1(XA)+'" y="'+(Ybot+16)+'" font-size="13" text-anchor="middle" font-weight="bold" fill="#c62828">'+ptLabelL+'</text>');
+    o.push('<text x="'+f1(XB)+'" y="'+(Ybot+16)+'" font-size="13" text-anchor="middle" font-weight="bold" fill="#c62828">'+ptLabelR+'</text>');}
+  // Rótulo dos taludes
+  o.push('<text x="'+(pl_+6)+'" y="'+(Ybot-6)+'" font-size="9" fill="#1a237e">Taludes: interno 1:'+p.Ti+' · externo 1:'+p.Te+' · crista '+p.Lc+' m</text>');
+  // Eixos
+  o.push('<line x1="'+pl_+'" y1="'+pt_+'" x2="'+pl_+'" y2="'+Ybot+'" stroke="#ccc" stroke-width=".9"/><line x1="'+pl_+'" y1="'+Ybot+'" x2="'+(W-pr_)+'" y2="'+Ybot+'" stroke="#ccc" stroke-width=".9"/>');
+  const yStep=Math.max(0.5,Math.round(zSp/8*2)/2);
+  for(let zz=Math.ceil(zMin/yStep)*yStep;zz<=zMax+0.01;zz+=yStep){const yy=sy(zz);if(yy<pt_-1||yy>Ybot+1)continue;
+    o.push('<text x="'+(pl_-5)+'" y="'+f1(yy+3.5)+'" font-size="9" text-anchor="end" fill="#444">'+zz.toFixed(1)+'</text><line x1="'+pl_+'" y1="'+f1(yy)+'" x2="'+(pl_-3)+'" y2="'+f1(yy)+'" stroke="#999" stroke-width=".9"/>');}
+  const xStep=xTot>300?50:xTot>120?20:10;
+  for(let xx=0;xx<=xMax;xx+=xStep){const X=sx(xx);if(X<pl_||X>W-pr_)continue;o.push('<text x="'+f1(X)+'" y="'+(Ybot+27)+'" font-size="8" text-anchor="middle" fill="#888">'+xx+'</text>');}
+  o.push('<text x="'+(pl_+plotW/2)+'" y="'+(SH-6)+'" font-size="9" text-anchor="middle" fill="#555">Distância (m) · escala vertical exagerada '+((plotH/zSp)/(plotW/xTot)).toFixed(1)+'×</text>');
+  o.push('<text x="14" y="'+(pt_+plotH/2)+'" font-size="10" text-anchor="middle" fill="#555" transform="rotate(-90,14,'+(pt_+plotH/2)+')">Elevação (m)</text>');
+  o.push('<text x="'+pl_+'" y="'+(pt_-14)+'" font-size="11.5" font-weight="bold" fill="#1a237e">'+titleStr+'</text>');
+  // Legenda
+  const ll=250,lt=6;
+  o.push('<rect x="'+(ll-4)+'" y="'+lt+'" width="420" height="18" rx="3" fill="rgba(255,255,255,0.9)" stroke="#ccc" stroke-width=".5"/>');
+  o.push('<rect x="'+(ll+2)+'" y="'+(lt+4)+'" width="12" height="9" fill="url(#hC'+uid+')" stroke="#e57373" stroke-width=".5"/><text x="'+(ll+17)+'" y="'+(lt+13)+'" font-size="9" fill="#333">Corte</text>');
+  o.push('<rect x="'+(ll+60)+'" y="'+(lt+4)+'" width="12" height="9" fill="url(#hA'+uid+')" stroke="#5c85d6" stroke-width=".5"/><text x="'+(ll+75)+'" y="'+(lt+13)+'" font-size="9" fill="#333">Aterro</text>');
+  o.push('<line x1="'+(ll+125)+'" y1="'+(lt+9)+'" x2="'+(ll+139)+'" y2="'+(lt+9)+'" stroke="#c4963a" stroke-width="2.2"/><text x="'+(ll+142)+'" y="'+(lt+13)+'" font-size="9" fill="#333">Terreno natural</text>');
+  o.push('<line x1="'+(ll+225)+'" y1="'+(lt+9)+'" x2="'+(ll+239)+'" y2="'+(lt+9)+'" stroke="#1a237e" stroke-width="2.2"/><text x="'+(ll+242)+'" y="'+(lt+13)+'" font-size="9" fill="#333">Projeto</text>');
+  o.push('<rect x="'+(ll+292)+'" y="'+(lt+4)+'" width="12" height="9" fill="#bbdefb"/><text x="'+(ll+307)+'" y="'+(lt+13)+'" font-size="9" fill="#333">Água (NA máx.)</text>');
+  o.push('</svg>');
+  return o.join('\n');
 }
 
 function gerarCortesSVG(){
-  const r=resultado;
-  const cc=$('cortesContent');
-  cc.innerHTML='';
-  function addCorte(hdr,svgHtml){
-    const w=document.createElement('div');
-    w.style.cssText='margin-bottom:20px;';
-    w.innerHTML='<div style="font-size:11px;font-weight:700;color:#e2b96e;margin-bottom:6px;">'+hdr+'</div>'+svgHtml;
-    cc.appendChild(w);
-  }
-  // Amostra elevações ao longo do transecto (ptL→ptR) usando nearest-neighbor em gridCells+perimCells
-  function sampleTransect(ptL,ptR,N){
-    const allC=[...gridCells,...perimCells];
-    const out=[];
-    for(let i=0;i<N;i++){
-      const frac=i/(N-1);
-      const lat2=ptL.lat+(ptR.lat-ptL.lat)*frac;
-      const lng2=ptL.lng+(ptR.lng-ptL.lng)*frac;
-      let best=Infinity,elev=r.z_na;
-      for(const c of allC){const d=(c.lat-lat2)**2+(c.lng-lng2)**2;if(d<best){best=d;elev=c.elev;}}
-      out.push({frac,elev});
-    }
-    return out;
-  }
-  const profAB=sampleTransect(r.pt_A,r.pt_B,24);
-  const profCD=sampleTransect(r.pt_C,r.pt_D,24);
-  addCorte('CORTE A-B — LONGITUDINAL ('+r.h_at_A.toFixed(2)+' m)',
-    svgCorte('ab','CORTE A-B — LONGITUDINAL ('+r.h_at_A.toFixed(2)+' m)','A','B',r.z_t_A,r.z_t_B,r,profAB,r.fdW_AB));
-  addCorte('CORTE C-D — TRANSVERSAL ('+r.h_at_C.toFixed(2)+' m)',
-    svgCorte('cd','CORTE C-D — TRANSVERSAL ('+r.h_at_C.toFixed(2)+' m)','C','D',r.z_t_C,r.z_t_D,r,profCD,r.fdW_CD));
+  const r=resultado,cc=$('cortesContent');cc.innerHTML='';
+  const add=(hdr,svg)=>{const w=document.createElement('div');w.style.cssText='margin-bottom:20px;';w.innerHTML='<div style="font-size:11px;font-weight:700;color:#e2b96e;margin-bottom:6px;">'+hdr+'</div>'+svg;cc.appendChild(w);};
+  const tAB='CORTE A-B — LONGITUDINAL (aterro máx. '+r.h_at_A.toFixed(2)+' m)',tCD='CORTE C-D — TRANSVERSAL (aterro máx. '+r.h_at_C.toFixed(2)+' m)';
+  add(tAB,svgCorte('ab',tAB,'A','B',r.z_t_A,r.z_t_B,r));
+  add(tCD,svgCorte('cd',tCD,'C','D',r.z_t_C,r.z_t_D,r));
 }
 
 // ── Vista 3D — Three.js WebGL (modal inline) ──────────────────────────────────
@@ -1435,166 +1481,94 @@ function toggleAgua3D(){
   if(b)b.innerHTML=_3d_waterMesh.visible?'💧 Ocultar Água':'💧 Mostrar Água';
 }
 function gerarVista3D(){
-  if(!resultado||!polyPts||polyPts.length<3){alert('Dimensione o reservatório primeiro.');return;}
+  if(!resultado||!terrModel){alert('Dimensione o reservatório primeiro.');return;}
   if(typeof THREE==='undefined'){alert('Three.js não carregou. Verifique conexão com internet.');return;}
   const r=resultado,p=r.p;
-  // Converter para metros locais
-  const cLat=polyPts.reduce((s,pt)=>s+pt.lat,0)/polyPts.length;
-  const cLng=polyPts.reduce((s,pt)=>s+pt.lng,0)/polyPts.length;
-  const mLng=Math.cos(cLat*Math.PI/180)*111320,mLat=111320;
-  const toXY=(lat,lng)=>({x:(lng-cLng)*mLng,y:(lat-cLat)*mLat});
-  function convRing(pts,ll){
-    const a=pts.map(c=>ll?toXY(c[1],c[0]):toXY(c.lat,c.lng));
-    if(a.length>1){const f=a[0],l=a[a.length-1];if(Math.hypot(f.x-l.x,f.y-l.y)<0.1)a.pop();}
-    return a;
-  }
-  function scaleOut(ring,fac){
-    let cx=0,cy=0;ring.forEach(q=>{cx+=q.x;cy+=q.y;});cx/=ring.length;cy/=ring.length;
-    return ring.map(q=>({x:cx+(q.x-cx)*fac,y:cy+(q.y-cy)*fac}));
-  }
-  const naR=convRing(polyPts,false);
-  const fdR=r.fundoBuf?convRing(r.fundoBuf.geometry.coordinates[0],true):null;
-  const crR=r.cristaBuf?convRing(r.cristaBuf.geometry.coordinates[0],true):null;
-  const peR=r.peExtBuf?convRing(r.peExtBuf.geometry.coordinates[0],true):null;
-  const outerR=peR?scaleOut(peR,1.75):crR?scaleOut(crR,2.1):scaleOut(naR,2.5);
-  const D={
-    naR,fdR,crR,peR,outerR,
-    zF:-(r.H),zN:0,zC:p.BL,
-    H:r.H,BL:p.BL,Ti:p.Ti,
-    Vutil:Math.round(r.Vutil_calc),
-    Ae:Math.round(r.Ae),
-    zFabs:r.z_fundo.toFixed(2),zNabs:r.z_na.toFixed(2),zCabs:r.z_crista.toFixed(2)
-  };
   if(_3d_raf){cancelAnimationFrame(_3d_raf);_3d_raf=null;}
   if(_3d_renderer){_3d_renderer.dispose();_3d_renderer=null;}
   $('modal3d').style.display='block';$('m3d-inf').style.display='none';
-  // Aguarda 1 frame para o canvas ser exibido antes de criar contexto WebGL
   requestAnimationFrame(function(){if($('modal3d').style.display==='none')return;try{
   const W3=window.innerWidth,H3=window.innerHeight;
   const cv=$('canvas3d');cv.width=W3;cv.height=H3;
-
-  function _closeOff(ring){if(ring.length<2)return ring;const f=ring[0],l=ring[ring.length-1];return(Math.hypot(f.x-l.x,f.y-l.y)<0.01)?ring.slice(0,-1):ring;}
-  function _resample(ring,N){ring=_closeOff(ring);const n=ring.length,cum=[0];for(let i=0;i<n;i++){const j=(i+1)%n;cum.push(cum[i]+Math.hypot(ring[j].x-ring[i].x,ring[j].y-ring[i].y));}const tot=cum[n],out=[];for(let k=0;k<N;k++){const t=(k/N)*tot;for(let s=0;s<n;s++){if(t>=cum[s]&&t<=cum[s+1]+1e-9){const u=(cum[s+1]>cum[s])?(t-cum[s])/(cum[s+1]-cum[s]):0;const j=(s+1)%n;out.push({x:ring[s].x*(1-u)+ring[j].x*u,y:ring[s].y*(1-u)+ring[j].y*u});break;}}}return out;}
-  function _fanGeo(ring,y){const N=ring.length;let cx=0,cy=0;ring.forEach(q=>{cx+=q.x;cy+=q.y;});cx/=N;cy/=N;const pos=new Float32Array((N+1)*3),idx=[];pos[0]=cx;pos[1]=y;pos[2]=-cy;for(let i=0;i<N;i++){pos[(i+1)*3]=ring[i].x;pos[(i+1)*3+1]=y;pos[(i+1)*3+2]=-ring[i].y;idx.push(0,(i+1)%N+1,i+1);}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();return g;}
-  function _stripGeo(rA,yA,rB,yB){const N=rA.length;const pos=new Float32Array(N*2*3),idx=[];for(let i=0;i<N;i++){pos[i*6]=rA[i].x;pos[i*6+1]=yA;pos[i*6+2]=-rA[i].y;pos[i*6+3]=rB[i].x;pos[i*6+4]=yB;pos[i*6+5]=-rB[i].y;}for(let i=0;i<N;i++){const j=(i+1)%N,a=i*2,b=i*2+1,c=j*2,d=j*2+1;idx.push(a,c,b);idx.push(b,c,d);}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();return g;}
-
   const scene3=new THREE.Scene();scene3.background=new THREE.Color(0x0d1b2a);scene3.fog=new THREE.Fog(0x0d1b2a,5000,12000);
   const cam3=new THREE.PerspectiveCamera(38,W3/H3,0.5,30000);
   const rdr3=new THREE.WebGLRenderer({antialias:true,canvas:cv});
   rdr3.setSize(W3,H3);rdr3.setPixelRatio(Math.min(devicePixelRatio,2));
   rdr3.shadowMap.enabled=true;rdr3.shadowMap.type=THREE.PCFSoftShadowMap;
-  rdr3.toneMapping=THREE.ACESFilmicToneMapping;rdr3.toneMappingExposure=1.1;
-  rdr3.outputEncoding=THREE.sRGBEncoding;
+  rdr3.toneMapping=THREE.ACESFilmicToneMapping;rdr3.toneMappingExposure=0.95;rdr3.outputEncoding=THREE.sRGBEncoding;
   _3d_renderer=rdr3;
-  scene3.add(new THREE.AmbientLight(0xfff5e0,0.42));
-  const sun3=new THREE.DirectionalLight(0xfffae8,2.1);
-  sun3.castShadow=true;sun3.shadow.mapSize.set(2048,2048);
-  sun3.shadow.bias=-0.0012;sun3.shadow.normalBias=0.6; // evita "shadow acne" (moiré) em terrenos grandes
-  const sc3=sun3.shadow.camera;sc3.near=10;sc3.far=7000;sc3.left=sc3.bottom=-2000;sc3.right=sc3.top=2000;
-  scene3.add(sun3);
+  scene3.add(new THREE.AmbientLight(0xfff5e0,0.45));
+  const sun3=new THREE.DirectionalLight(0xfffae8,1.7);sun3.castShadow=true;sun3.shadow.mapSize.set(2048,2048);sun3.shadow.bias=-0.0012;sun3.shadow.normalBias=0.6;
+  const sc3=sun3.shadow.camera;sc3.near=10;sc3.far=7000;scene3.add(sun3);
   const fill3=new THREE.DirectionalLight(0x2040a0,0.22);fill3.position.set(-1,0.4,-1).normalize().multiplyScalar(600);scene3.add(fill3);
-  const ctl3=new THREE.OrbitControls(cam3,cv);
-  ctl3.enableDamping=true;ctl3.dampingFactor=0.07;ctl3.minDistance=20;ctl3.maxDistance=9000;ctl3.maxPolarAngle=Math.PI*0.490;
-  // Terra movimentada (escavação + aterro) vs. terreno natural vs. água — materiais distintos p/ leitura clara
-  const mat3=new THREE.MeshStandardMaterial({color:0xB98A4A,roughness:.92,metalness:0,side:THREE.DoubleSide});
+  const ctl3=new THREE.OrbitControls(cam3,cv);ctl3.enableDamping=true;ctl3.dampingFactor=0.07;ctl3.minDistance=20;ctl3.maxDistance=9000;ctl3.maxPolarAngle=Math.PI*0.490;
+  const matObra=new THREE.MeshStandardMaterial({color:new THREE.Color(0xA87A44).convertSRGBToLinear(),roughness:.92,metalness:0,side:THREE.DoubleSide});
   const matTerr3=new THREE.MeshStandardMaterial({color:0x8fbf6a,roughness:1,metalness:0,side:THREE.DoubleSide});
-  const matWater3=new THREE.MeshStandardMaterial({color:0x1f8fd6,roughness:.15,metalness:0,transparent:true,opacity:.72,side:THREE.DoubleSide});
-  function addM3(geo){const m=new THREE.Mesh(geo,mat3);m.castShadow=true;m.receiveShadow=true;scene3.add(m);return m;}
-  function addTerr3(geo){const m=new THREE.Mesh(geo,matTerr3);m.receiveShadow=true;scene3.add(m);return m;}
-  function addWater3(geo){const m=new THREE.Mesh(geo,matWater3);m.receiveShadow=true;scene3.add(m);return m;}
+  const matWater3=new THREE.MeshStandardMaterial({color:new THREE.Color(0x1f7fc6).convertSRGBToLinear(),roughness:.45,metalness:0,transparent:true,opacity:.78,side:THREE.DoubleSide});
 
-  const NS=96,zF=D.zF,zN=D.zN,zC=D.zC;
-  const naR3=_resample(D.naR,NS),fdR3=D.fdR?_resample(D.fdR,NS):null;
-  const crR3=D.crR?_resample(D.crR,NS):null,peR3=D.peR?_resample(D.peR,NS):null;
-  // Cache de células para lookup de elevação — usado no talude externo e na grade de terreno
-  const allCellsTerr=[...gridCells,...perimCells];
-  function terrY(gx,gy){let b=Infinity,el=r.z_na;const lt=cLat+gy/mLat,lg=cLng+gx/mLng;for(const c of allCellsTerr){const d=(c.lat-lt)**2+(c.lng-lg)**2;if(d<b){b=d;el=c.elev;}}return el-r.z_na;}
-  if(fdR3)addM3(_fanGeo(fdR3,zF));
-  if(fdR3){addM3(_stripGeo(fdR3,zF,naR3,zN));}else{let cx0=0,cy0=0;naR3.forEach(q=>{cx0+=q.x;cy0+=q.y;});cx0/=NS;cy0/=NS;addM3(_stripGeo(naR3.map(()=>({x:cx0,y:cy0})),zF,naR3,zN));}
-  _3d_waterMesh=addWater3(_fanGeo(naR3,zN+0.02)); // espelho d'água na cota do NA (leve offset evita z-fighting com o talude)
-  _3d_waterMesh.visible=true;
+  // Superfície final (terreno natural fora da obra, projeto dentro) numa grade regular
+  const T=terrModel,x0=T.x0,y0=T.y0,Wm=(T.nx-1)*T.dx,Hm=(T.ny-1)*T.dx;
+  const step=Math.max(0.75,Math.sqrt(Wm*Hm/60000));
+  const nx=Math.floor(Wm/step)+1,ny=Math.floor(Hm/step)+1;
+  const ringRef=simplifyRing(ringFromTurf(refPoly),0.03),seg=mkSeg(ringRef);
+  const zz={zC:r.z_crista,zN:r.z_na,zF:r.z_fundo,Ti:p.Ti,Te:p.Te,Tc:p.Tc,a:p.BL*p.Ti,Lc:p.Lc};
+  const z0=r.z_na; // eixo Y relativo ao NA
+  const pos=new Float32Array(nx*ny*3),uv=new Float32Array(nx*ny*2),obra=new Uint8Array(nx*ny);
+  const ext=Math.max(Wm,Hm)/2,bcx=x0+Wm/2,bcy=y0+Hm/2;
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const x=x0+i*step,y=y0+j*step,k=j*nx+i,Tv=elevXY(x,y),q=zProjeto(sdfPoint(seg,x,y)+r.shift,Tv,zz);
+    pos[k*3]=x;pos[k*3+1]=q.zd-z0;pos[k*3+2]=-y;obra[k]=q.obra?1:0;
+    uv[k*2]=(x-(bcx-ext))/(2*ext);uv[k*2+1]=(y-(bcy-ext))/(2*ext);
+  }
+  const iObra=[],iTerr=[];
+  for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){
+    const a=j*nx+i,b=a+1,c=a+nx,d=c+1,tgt=(obra[a]||obra[b]||obra[c]||obra[d])?iObra:iTerr;
+    tgt.push(a,b,c,b,d,c);
+  }
+  const mkGeo=idx=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();return g;};
+  const mObra=new THREE.Mesh(mkGeo(iObra),matObra);mObra.castShadow=true;mObra.receiveShadow=true;scene3.add(mObra);
+  const mTerr=new THREE.Mesh(mkGeo(iTerr),matTerr3);mTerr.receiveShadow=true;scene3.add(mTerr);
+
+  // Espelho d'água (polígono do NA triangulado — funciona também em formas côncavas)
+  const naR=ringFromTurf(r.naPoly);
+  const shp=new THREE.Shape(naR.map(q=>new THREE.Vector2(q.x,q.y)));
+  const wg=new THREE.ShapeGeometry(shp);wg.rotateX(-Math.PI/2);wg.translate(0,0.03,0);
+  _3d_waterMesh=new THREE.Mesh(wg,matWater3);_3d_waterMesh.receiveShadow=true;scene3.add(_3d_waterMesh);
   const _btnAgua=$('m3d-toggleAgua');if(_btnAgua)_btnAgua.innerHTML='💧 Ocultar Água';
-  if(crR3)addM3(_stripGeo(naR3,zN,crR3,zC));
-  // Talude externo: pé na cota real do terreno (corrige triangulos e cria rampa correta)
-  if(crR3){
-    const peBase=peR3||_resample(scaleOut(crR3,1.3),NS);
-    const _N=crR3.length,_p=new Float32Array(_N*2*3),_ix=[];
-    for(let _i=0;_i<_N;_i++){const _yb=Math.min(terrY(peBase[_i].x,peBase[_i].y),zC-0.05);_p[_i*6]=crR3[_i].x;_p[_i*6+1]=zC;_p[_i*6+2]=-crR3[_i].y;_p[_i*6+3]=peBase[_i].x;_p[_i*6+4]=_yb;_p[_i*6+5]=-peBase[_i].y;}
-    for(let _i=0;_i<_N;_i++){const _j=(_i+1)%_N,_a=_i*2,_b=_i*2+1,_c=_j*2,_d=_j*2+1;_ix.push(_a,_c,_b,_b,_c,_d);}
-    const _eg=new THREE.BufferGeometry();_eg.setAttribute('position',new THREE.BufferAttribute(_p,3));_eg.setIndex(_ix);_eg.computeVertexNormals();addM3(_eg);
-  }
-  let bx0=Infinity,bx1=-Infinity,by0=Infinity,by1=-Infinity;
-  [...naR3,...(crR3||[]),...(peR3||[])].forEach(q=>{if(q.x<bx0)bx0=q.x;if(q.x>bx1)bx1=q.x;if(q.y<by0)by0=q.y;if(q.y>by1)by1=q.y;});
-  const bcx=(bx0+bx1)/2,bcy=(by0+by1)/2,span=Math.max(bx1-bx0,by1-by0,D.H*5),ext=span*1.4;
-  // Grade de terreno NGT×NGT com elevação real; todos os vértices usam cota real
-  const NGT=110, innerPolyGeo=r.peExtBuf||r.cristaBuf||turfPoly;
-  const gxStep=(2*ext)/NGT, gyStep=(2*ext)/NGT;
-  const terrV=[];
-  for(let jj=0;jj<=NGT;jj++){
-    for(let ii=0;ii<=NGT;ii++){
-      const gx=(bcx-ext)+ii*gxStep,gy=(bcy-ext)+jj*gyStep;
-      const lng2=cLng+gx/mLng,lat2=cLat+gy/mLat;
-      const ins=turf.booleanPointInPolygon([lng2,lat2],innerPolyGeo);
-      // Cota real do terreno sempre (mesmo p/ pontos "ins") — evita picos artificiais na costura com o talude
-      terrV.push({gx,gy,yEl:terrY(gx,gy),ins});
-    }
-  }
-  const tPos=[],tIdx=[],tUV=[];
-  const tVI=(ii,jj)=>jj*(NGT+1)+ii;
-  // UV de cada vértice = posição normalizada dentro do quadrado [bcx±ext, bcy±ext] — mesma área
-  // que a foto de satélite vai cobrir, então a textura cola certinho na malha do terreno.
-  const uvOf=v=>[(v.gx-(bcx-ext))/(2*ext),(v.gy-(bcy-ext))/(2*ext)];
-  for(let jj=0;jj<NGT;jj++){
-    for(let ii=0;ii<NGT;ii++){
-      const va=terrV[tVI(ii,jj)],vb=terrV[tVI(ii+1,jj)],vc=terrV[tVI(ii,jj+1)],vd=terrV[tVI(ii+1,jj+1)];
-      if(va.ins&&vb.ins&&vc.ins&&vd.ins)continue;
-      const b=tPos.length/3;
-      tPos.push(va.gx,va.yEl,-va.gy,vb.gx,vb.yEl,-vb.gy,vc.gx,vc.yEl,-vc.gy,vd.gx,vd.yEl,-vd.gy);
-      tIdx.push(b,b+1,b+2,b+1,b+3,b+2);
-      tUV.push(...uvOf(va),...uvOf(vb),...uvOf(vc),...uvOf(vd));
-    }
-  }
-  const tGeo=new THREE.BufferGeometry();
-  tGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(tPos),3));
-  tGeo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(tUV),2));
-  tGeo.setIndex(tIdx);tGeo.computeVertexNormals();
-  addTerr3(tGeo);
+  // Linhas: crista (interna e externa) e pé do talude
+  const loop=(poly,yfn,hex)=>{if(!poly)return;const rr=ringFromTurf(poly);const pts=rr.map(q=>new THREE.Vector3(q.x,yfn(q)+0.05,-q.y));pts.push(pts[0].clone());scene3.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:hex})));};
+  loop(r.cristaBuf,()=>r.z_crista-z0,0xffd700);loop(r.cristaIntBuf,()=>r.z_crista-z0,0xffd700);
+  loop(r.peExtBuf,q=>elevXY(q.x,q.y)-z0,0xa07830);
 
-  // Foto de satélite como textura do terreno natural (assíncrono — a malha já aparece verde e a
-  // textura "aparece por cima" assim que os tiles chegarem, sem travar a abertura da Vista 3D).
-  (async()=>{
-    try{
-      const satCLat=cLat+bcy/mLat, satCLng=cLng+bcx/mLng;
-      const TEX=1024;
-      const mpp=(2*ext)/TEX;
-      // zoom 18 é o teto usado com sucesso nos relatórios 2D — zoom 19 costuma "furar" a cobertura
-      // do Esri em muitas áreas (volta um tile de aviso "Map data not yet available")
-      const zoomT=Math.max(0,Math.min(18,Math.round(Math.log2(156543.03392*Math.cos(satCLat*Math.PI/180)/mpp))));
-      const dataUrl=await getSatelliteDataUrl(satCLat,satCLng,zoomT,TEX,TEX);
-      if(!dataUrl||!_3d_renderer)return; // modal pode ter sido fechado enquanto buscava
-      const img=new Image();
-      await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=dataUrl;});
-      if(!_3d_renderer)return;
-      const tex=new THREE.Texture(img);
-      tex.needsUpdate=true;tex.encoding=THREE.sRGBEncoding;tex.anisotropy=4;
-      matTerr3.map=tex;matTerr3.color.set(0xffffff);matTerr3.needsUpdate=true;
-    }catch(e){console.error('Satélite 3D:',e);}
-  })();
-  function addLoop3(ring,y,hex){const pts=ring.map(q=>new THREE.Vector3(q.x,y,-q.y));pts.push(pts[0].clone());scene3.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:hex})));}
-  // Linha do pé externo acompanha a cota REAL do terreno (mesma fórmula da malha do talude externo) —
-  // antes ficava "flutuando" numa cota plana (zN), fora do lugar em terrenos com desnível.
-  function addLoopTerrain3(ring,hex){const pts=ring.map(q=>new THREE.Vector3(q.x,Math.min(terrY(q.x,q.y),zC-0.05),-q.y));pts.push(pts[0].clone());scene3.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:hex})));}
-  if(crR3)addLoop3(crR3,zC,0xffd700);if(peR3)addLoopTerrain3(peR3,0xa07830);
+  // Foto de satélite como textura do terreno natural
+  (async()=>{try{
+    const c=toLL(bcx,bcy),TEX=1024,mpp=(2*ext)/TEX;
+    const zoomT=Math.max(0,Math.min(18,Math.round(Math.log2(156543.03392*Math.cos(c.lat*Math.PI/180)/mpp))));
+    // a imagem cobre exatamente 2·ext no zoom escolhido? Ajusta UV à escala real do tile
+    const mppZ=156543.03392*Math.cos(c.lat*Math.PI/180)/Math.pow(2,zoomT),side=TEX*mppZ;
+    const dataUrl=await getSatelliteDataUrl(c.lat,c.lng,zoomT,TEX,TEX);
+    if(!dataUrl||!_3d_renderer)return;
+    const img=new Image();await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=dataUrl;});
+    if(!_3d_renderer)return;
+    for(let k=0;k<nx*ny;k++){const x=pos[k*3],y=-pos[k*3+2];uv[k*2]=(x-(bcx-side/2))/side;uv[k*2+1]=(y-(bcy-side/2))/side;}
+    mTerr.geometry.attributes.uv.needsUpdate=true;
+    const tex=new THREE.Texture(img);tex.needsUpdate=true;tex.encoding=THREE.sRGBEncoding;tex.anisotropy=4;
+    matTerr3.map=tex;matTerr3.color.set(0xffffff);matTerr3.needsUpdate=true;
+  }catch(e){console.error('Satélite 3D:',e);}})();
+
+  const rb=turf.bbox(r.peExtBuf||r.cristaBuf),pa=toXY(rb[1],rb[0]),pb=toXY(rb[3],rb[2]);
+  const span=Math.max(pb.x-pa.x,pb.y-pa.y,r.H*5)*1.6,zC=r.z_crista-z0;
   cam3.position.set(bcx+span*0.55,span*0.50+zC,-(bcy)+span*0.68);
-  cam3.lookAt(bcx,-D.H*0.25,-bcy);ctl3.target.set(bcx,-D.H*0.25,-bcy);ctl3.update();
-  sun3.position.set(span+200,span*1.1+200,span*0.7+200);
+  cam3.lookAt(bcx,-r.H*0.25,-bcy);ctl3.target.set(bcx,-r.H*0.25,-bcy);ctl3.update();
+  sun3.position.set(bcx+span+200,span*1.1+200,-bcy+span*0.7+200);sun3.target.position.set(bcx,0,-bcy);scene3.add(sun3.target);
   sc3.left=-span*1.5;sc3.right=span*1.5;sc3.bottom=-span*1.5;sc3.top=span*1.5;sc3.updateProjectionMatrix();
   $('m3d-inf').style.display='block';
-  $('m3d-inf').innerHTML='<b style="font-size:12.5px;letter-spacing:.4px">RESERVATÓRIO ESCAVADO — VISTA 3D</b><br>'
-    +'Vol. útil: <b>'+D.Vutil.toLocaleString('pt-BR')+' m³</b><br>'
-    +'Espelho d\'água: <b>'+D.Ae.toLocaleString('pt-BR')+' m²</b><br>'
-    +'Profundidade H: <b>'+D.H.toFixed(2)+' m</b> &nbsp;|&nbsp; BL: <b>'+D.BL+' m</b><br>'
-    +'<small>NA: '+D.zNabs+' m &nbsp; Crista: '+D.zCabs+' m &nbsp; Fundo: '+D.zFabs+' m</small>';
+  $('m3d-inf').innerHTML='<b style="font-size:12.5px;letter-spacing:.4px">RESERVATÓRIO — VISTA 3D</b><br>'
+    +'Vol. útil: <b>'+Math.round(r.Vutil_calc).toLocaleString('pt-BR')+' m³</b><br>'
+    +'Corte: <b>'+fmt(r.Vcut)+' m³</b> · Aterro: <b>'+fmt(r.Vfill_tin)+' m³</b><br>'
+    +'Profundidade H: <b>'+r.H.toFixed(2)+' m</b> &nbsp;|&nbsp; BL: <b>'+p.BL+' m</b><br>'
+    +'<small>NA: '+r.z_na.toFixed(2)+' m &nbsp; Crista: '+r.z_crista.toFixed(2)+' m &nbsp; Fundo: '+r.z_fundo.toFixed(2)+' m</small><br>'
+    +'<small style="color:#ffffff88">Terreno: '+r.terrSrc+'</small>';
   window.addEventListener('resize',function _rdr3Resize(){if(!_3d_renderer){window.removeEventListener('resize',_rdr3Resize);return;}cam3.aspect=window.innerWidth/window.innerHeight;cam3.updateProjectionMatrix();_3d_renderer.setSize(window.innerWidth,window.innerHeight);});
   (function _animate(){_3d_raf=requestAnimationFrame(_animate);ctl3.update();rdr3.render(scene3,cam3);})();
   }catch(e){console.error('Vista 3D:',e);$('m3d-inf').style.display='block';$('m3d-inf').innerHTML='<span style="color:#ef9a9a;font-size:12px;font-weight:bold;">Erro 3D: '+e.message+'</span>';}});
@@ -1660,8 +1634,8 @@ async function gerarPlantaTecnica(){
   const showVA=naMaxX<MW-16&&(naMaxY-naMinY)>25;
   const naWLbl=naW_m+' m', naHLbl=naH_m+' m';
   const naWLblW=naWLbl.length*5+8, naHLblW=naHLbl.length*5+8;
-  const svgAB=svgCorte('pt','CORTE A-B — LONGITUDINAL ('+r.h_at_A.toFixed(2)+' m)','A','B',r.z_t_A,r.z_t_B,r,null,r.fdW_AB);
-  const svgCD=svgCorte('ptcd','CORTE C-D — TRANSVERSAL ('+r.h_at_C.toFixed(2)+' m)','C','D',r.z_t_C,r.z_t_D,r,null,r.fdW_CD);
+  const svgAB=svgCorte('pt','CORTE A-B — LONGITUDINAL (aterro máx. '+r.h_at_A.toFixed(2)+' m)','A','B',r.z_t_A,r.z_t_B,r,null,r.fdW_AB);
+  const svgCD=svgCorte('ptcd','CORTE C-D — TRANSVERSAL (aterro máx. '+r.h_at_C.toFixed(2)+' m)','C','D',r.z_t_C,r.z_t_D,r,null,r.fdW_CD);
   let crMinX=MW,crMaxX=0,crMinY=MH,crMaxY=0;
   if(r.cristaBuf){r.cristaBuf.geometry.coordinates[0].forEach(c=>{const px=toPx2(c[1],c[0]);if(px.x<crMinX)crMinX=px.x;if(px.x>crMaxX)crMaxX=px.x;if(px.y<crMinY)crMinY=px.y;if(px.y>crMaxY)crMaxY=px.y;});}
   const crW_m=Math.round((crMaxX-crMinX)*mPerPx),crH_m=Math.round((crMaxY-crMinY)*mPerPx);
@@ -1769,23 +1743,24 @@ tr:nth-child(even) td:not(.th2){background:#f7f9fb;}
     ${tr2('Volume morto (h='+r.h_m.toFixed(2)+' m)',fmt(r.Vmort)+' m³')}
     ${tr2('Volume total',fmt(r.Vtotal_calc)+' m³')}
     ${tr2('Profundidade total H',r.h_prof.toFixed(2)+' m')}
-    ${tr2('Escavação média',r.h_esc_avg.toFixed(2)+' m')}
-    ${tr2('Aterro médio',r.h_at_avg.toFixed(2)+' m')}
+    ${tr2('Maior corte',r.h_cut_max.toFixed(2)+' m')}
+    ${tr2('Alteamento máximo',r.h_fill_max.toFixed(2)+' m')}
     ${tr2('Área espelho d\'água (NA)',fmt(r.Ae)+' m²')}
     ${tr2('Área do fundo',fmt(r.Af)+' m²')}
     ${tr2('Cota NA',r.z_na.toFixed(2)+' m')}
     ${tr2('Cota crista / boca',r.z_crista.toFixed(2)+' m')}
-    ${tr2('Cota terreno média',r.z_terreno.toFixed(2)+' m')}
+    ${tr2('Terreno na obra',r.tMin.toFixed(2)+' a '+r.tMax.toFixed(2)+' m')}
     ${tr2('Cota fundo escavado',r.z_fundo.toFixed(2)+' m')}
     ${tr2('Borda livre',r.p.BL.toFixed(1)+' m')}
     ${tr2('Largura crista (boca)',r.p.Lc.toFixed(1)+' m')}
     ${tr2('Talude interno 1:Ti','1:'+r.p.Ti)}
     ${tr2('Talude externo 1:Te','1:'+r.p.Te)}
+    ${tr2('Área total utilizada',fmt(r.A_pe_total)+' m²')}
     ${th2('Movimentação de Terra')}
-    ${tr2('Corte — TIN',fmt(r.Vcut)+' m³')}
-    ${tr2('Aterro — TIN',fmt(r.Vfill_tin)+' m³')}
-    ${tr2('FC compactação ('+r.comp_pct+'%)',r.p.Fc.toFixed(2))}
-    ${tr2('Aterro necessário',fmt(r.Vfill_nec)+' m³',true)}
+    ${tr2('Corte',fmt(r.Vcut)+' m³')}
+    ${tr2('Aterro compactado',fmt(r.Vfill_tin)+' m³')}${r.V_co>0?tr2('inclui cut-off',fmt(r.V_co)+' m³'):''}
+    ${tr2('Fator corte/aterro',r.p.Fc.toFixed(2))}
+    ${tr2('Corte necessário p/ aterro',fmt(r.Vfill_nec)+' m³',true)}
     ${tr2('Saldo de material',balTxt,true,balCls)}
     ${tr2('Fator empolamento Fe',r.p.Fe.toFixed(2))}
   </table>
@@ -1800,7 +1775,7 @@ tr:nth-child(even) td:not(.th2){background:#f7f9fb;}
     ${th2('Geomembrana PEAD')}
     ${tr2('Fundo',fmt(r.A_fundo)+' m²')}
     ${tr2('Talude interno',fmt(r.A_talude)+' m²')}
-    ${tr2('Borda de fixação',fmt(r.A_borda)+' m²')}
+    ${tr2('Ancoragem',fmt(r.A_borda)+' m²')}
     ${tr2('+ Sobreposição 3,5%','+'+fmt(r.A_sobreposi)+' m²',false,'#1565c0')}
     ${tr2('+ Sobra 10%','+'+fmt(r.A_sobra)+' m²',false,'#1565c0')}
     ${tr2('Total geomembrana',fmt(r.A_total)+' m²',true,'#003d5c')}
@@ -1809,8 +1784,8 @@ tr:nth-child(even) td:not(.th2){background:#f7f9fb;}
     ${tr2('Cota terreno ponto B',r.z_t_B.toFixed(2)+' m')}
     ${tr2('Cota terreno ponto C',r.z_t_C.toFixed(2)+' m')}
     ${tr2('Cota terreno ponto D',r.z_t_D.toFixed(2)+' m')}
-    ${tr2('Aterro A-B (long.)',r.h_at_A.toFixed(2)+' m',true,'#c62828')}
-    ${tr2('Aterro C-D (trans.)',r.h_at_C.toFixed(2)+' m',true,'#1565c0')}
+    ${tr2('Aterro máx. A-B (long.)',r.h_at_A.toFixed(2)+' m',true,'#c62828')}
+    ${tr2('Aterro máx. C-D (trans.)',r.h_at_C.toFixed(2)+' m',true,'#1565c0')}
   </table>
 </div>
 <div style="display:flex;gap:4mm;margin-top:4mm;border-top:0.8pt solid #ccc;padding-top:2mm;">
@@ -1924,7 +1899,8 @@ function gerarKML(){
   kml+=folder("Espelho d’Água (NA — "+r.z_na.toFixed(2)+"m)",'ffc06515','66c06515',ringKml(polyPts),"NA — Cota "+r.z_na.toFixed(2)+" m | Área "+Math.round(r.Ae)+" m²");
   if(r.fundoBuf)kml+=folder("Fundo Escavado ("+r.z_fundo.toFixed(2)+"m)",'ffa1470d','44a1470d',ringKml(r.fundoBuf.geometry.coordinates[0]),"Fundo — Cota "+r.z_fundo.toFixed(2)+" m | Área "+Math.round(r.Af)+" m²");
   if(r.cristaBuf)kml+=folder("Crista / Boca ("+r.z_crista.toFixed(2)+"m)",'ff456e8d','55456e8d',ringKml(r.cristaBuf.geometry.coordinates[0]),"Crista — Cota "+r.z_crista.toFixed(2)+" m | Lc "+r.p.Lc.toFixed(1)+" m");
-  if(r.peExtBuf)kml+=folder("Talude Externo",'ff327d2e','44327d2e',ringKml(r.peExtBuf.geometry.coordinates[0]),"Talude externo — 1:"+r.p.Te);
+  if(r.cristaIntBuf)kml+=folder("Crista — borda interna ("+r.z_crista.toFixed(2)+"m)",'ff456e8d','00456e8d',ringKml(r.cristaIntBuf.geometry.coordinates[0]),"Crista interna — Cota "+r.z_crista.toFixed(2)+" m");
+  if(r.peExtBuf)kml+=folder("Pé do Talude Externo",'ff327d2e','44327d2e',ringKml(r.peExtBuf.geometry.coordinates[0]),"Pé do talude (limite da obra) — 1:"+r.p.Te+" | Área "+Math.round(r.A_pe_total)+" m²");
   kml+='</Document></kml>';
   var blob=new Blob([kml],{type:'application/vnd.google-earth.kml+xml'});
   var a=document.createElement('a');
@@ -2027,7 +2003,7 @@ function gerarKML3D(){
   const crA=crR?alignRing(naA,crR):null;
   const peA=peR?alignRing(crA||naA,peR):null;
 
-  const z_pe=r.z_terreno;
+  const z_pe=peA?peA.map(q=>elevAt(q[1],q[0])):r.z_terreno;
 
   var kml='<?xml version="1.0" encoding="UTF-8"?>\n'+
     '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>\n'+
@@ -2041,7 +2017,10 @@ function gerarKML3D(){
   if(fdA)kml+=stripFolder('Talude Interno',fdA,r.z_fundo,naA,r.z_na,'ff5d4037','cc8d6e63');
 
   // Borda livre (espelho → crista)
-  if(crA)kml+=stripFolder('Borda Livre',naA,r.z_na,crA,r.z_crista,'ff37474f','aa607d8b');
+  const ciR=r.cristaIntBuf?resample(geoRing(r.cristaIntBuf.geometry.coordinates[0]),N):null;
+  const ciA=ciR?alignRing(naA,ciR):null;
+  if(ciA){kml+=stripFolder('Borda Livre',naA,r.z_na,ciA,r.z_crista,'ff37474f','aa607d8b');if(crA)kml+=stripFolder('Crista',ciA,r.z_crista,crA,r.z_crista,'ff456e8d','cc8d6e45');}
+  else if(crA)kml+=stripFolder('Borda Livre',naA,r.z_na,crA,r.z_crista,'ff37474f','aa607d8b');
 
   // Espelho d'água
   {const c=naA.map(p=>[p[0],p[1],r.z_na]);c.push(c[0]);
@@ -2106,8 +2085,8 @@ async function gerarPDF(){
   const balancoTxt=(r.balanco>0?'+':'')+fmt(r.balanco)+' m³ '+(r.balanco>0?'(excedente)':'(importar)');
 
   // Cross-section SVGs
-  const svgAB=svgCorte('pab','CORTE A-B — LONGITUDINAL ('+r.h_at_A.toFixed(2)+' m)','A','B',r.z_t_A,r.z_t_B,r,null,r.fdW_AB);
-  const svgCD=svgCorte('pcd','CORTE C-D — TRANSVERSAL ('+r.h_at_C.toFixed(2)+' m)','C','D',r.z_t_C,r.z_t_D,r,null,r.fdW_CD);
+  const svgAB=svgCorte('pab','CORTE A-B — LONGITUDINAL (aterro máx. '+r.h_at_A.toFixed(2)+' m)','A','B',r.z_t_A,r.z_t_B,r,null,r.fdW_AB);
+  const svgCD=svgCorte('pcd','CORTE C-D — TRANSVERSAL (aterro máx. '+r.h_at_C.toFixed(2)+' m)','C','D',r.z_t_C,r.z_t_D,r,null,r.fdW_CD);
 
   function tr(lbl,val,bold=false,color=''){return`<tr><td>${lbl}</td><td style="text-align:right;font-weight:${bold?'700':'500'};color:${color||'#1a2535'}">${val}</td></tr>`;}
   function th(t){return`<tr><td colspan="2" style="background:#003d5c;color:#fff;font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:3px 6px;">${t}</td></tr>`;}
@@ -2187,32 +2166,33 @@ tr:nth-child(even) td:not([colspan]){background:#f8fafc;}
       ${tr('Largura da crista',r.p.Lc.toFixed(1)+' m')}
       ${tr('Borda livre',r.p.BL.toFixed(1)+' m')}
       ${tr('Empolamento',r.p.Fe.toFixed(2))}
-      ${tr('Compactação',r.p.Fc.toFixed(2)+' (FC '+r.p.Fc.toFixed(3)+')')}
+      ${tr('Fator corte/aterro',r.p.Fc.toFixed(2))}
       ${th('Geometria')}
       ${tr('Profundidade total',r.h_prof.toFixed(2)+' m')}
-      ${tr('Altura de escavação',r.h_esc_avg.toFixed(2)+' m')}
-      ${tr('Altura de aterro',r.h_at_avg.toFixed(2)+' m')}
+      ${tr('Maior corte',r.h_cut_max.toFixed(2)+' m')}
+      ${tr('Alteamento máximo',r.h_fill_max.toFixed(2)+' m')}
+      ${tr('Área total utilizada',fmt(r.A_pe_total)+' m²')}
       ${tr('Área do fundo',fmt(r.Af)+' m²')}
       ${tr('Área do espelho máx',fmt(r.Ae)+' m²')}
       ${th('Cotas de Elevação')}
       ${tr('Cota do fundo',r.z_fundo.toFixed(2)+' m')}
-      ${tr('Cota do terreno',r.z_terreno.toFixed(2)+' m')}
+      ${tr('Terreno na obra',r.tMin.toFixed(2)+' a '+r.tMax.toFixed(2)+' m')}
       ${tr('Cota da crista',r.z_crista.toFixed(2)+' m')}
-      ${tr('NA normal',r.z_na.toFixed(2)+' m')}
+      ${tr('NA máximo',r.z_na.toFixed(2)+' m')}
       ${th('Volumes')}
       ${tr('Volume total',fmt(r.Vtotal_calc)+' m³',true)}
       ${tr('Volume morto (h='+r.h_m.toFixed(2)+' m)',fmt(r.Vmort)+' m³')}
       ${tr('Volume útil',fmt(r.Vutil_calc)+' m³',true)}
       ${th('Movimentação de Terra')}
-      ${tr('Corte — TIN',fmt(r.Vcut)+' m³')}
-      ${tr('Aterro — TIN',fmt(r.Vfill_tin)+' m³')}
-      ${tr('+ Compactação ('+comp_pct+'%)','+'+fmt(r.Vfill_delta)+' m³',false,'#00695c')}
-      ${tr('= Aterro necessário',fmt(r.Vfill_nec)+' m³',true)}
+      ${tr('Corte',fmt(r.Vcut)+' m³')}
+      ${tr('Aterro compactado',fmt(r.Vfill_tin)+' m³')}
+      ${tr('× fator corte/aterro '+r.p.Fc.toFixed(2),'+'+fmt(r.Vfill_delta)+' m³',false,'#00695c')}
+      ${tr('= Corte necessário p/ aterro',fmt(r.Vfill_nec)+' m³',true)}
       ${tr('Saldo de material',balancoTxt,true,balancoClass)}
       ${th('Geomembrana')}
       ${tr('Fundo',fmt(r.A_fundo)+' m²')}
       ${tr('Talude interno',fmt(r.A_talude)+' m²')}
-      ${tr('Borda de fixação',fmt(r.A_borda)+' m²')}
+      ${tr('Ancoragem',fmt(r.A_borda)+' m²')}
       ${tr('+ Subtotal líquido',fmt(r.A_subtotal)+' m²',false,'#00695c')}
       ${tr('+ Sobreposição (3,5%)','+'+fmt(r.A_sobreposi)+' m²',false,'#1565c0')}
       ${tr('+ Sobra (10%)','+'+fmt(r.A_sobra)+' m²',false,'#1565c0')}
@@ -2237,7 +2217,7 @@ tr:nth-child(even) td:not([colspan]){background:#f8fafc;}
 <div class="page" style="page-break-before:always;">
 <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1.5pt solid #003d5c;padding-bottom:2mm;margin-bottom:4mm;">
   <div>
-    <div style="font-size:12pt;font-weight:900;color:#003d5c;">CORTE A-B — LONGITUDINAL (${r.h_at_A.toFixed(2)} m)</div>
+    <div style="font-size:12pt;font-weight:900;color:#003d5c;">CORTE A-B — LONGITUDINAL (aterro máx. ${r.h_at_A.toFixed(2)} m)</div>
     <div style="font-size:7.5pt;color:#607080;">${prop} &nbsp;·&nbsp; ${cliente} &nbsp;·&nbsp; ${consultor}</div>
   </div>
   <div style="text-align:right;font-size:7.5pt;color:#607080;"><strong style="color:#003d5c;">Bolsa Irriga®</strong> &nbsp;·&nbsp; ${date} &nbsp;·&nbsp; Folha 02/03</div>
@@ -2250,7 +2230,7 @@ ${svgAB}
 <div class="page" style="page-break-before:always;">
 <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1.5pt solid #003d5c;padding-bottom:2mm;margin-bottom:4mm;">
   <div>
-    <div style="font-size:12pt;font-weight:900;color:#003d5c;">CORTE C-D — TRANSVERSAL (${r.h_at_C.toFixed(2)} m)</div>
+    <div style="font-size:12pt;font-weight:900;color:#003d5c;">CORTE C-D — TRANSVERSAL (aterro máx. ${r.h_at_C.toFixed(2)} m)</div>
     <div style="font-size:7.5pt;color:#607080;">${prop} &nbsp;·&nbsp; ${cliente} &nbsp;·&nbsp; ${consultor}</div>
   </div>
   <div style="text-align:right;font-size:7.5pt;color:#607080;"><strong style="color:#003d5c;">Bolsa Irriga®</strong> &nbsp;·&nbsp; ${date} &nbsp;·&nbsp; Folha 03/03</div>
