@@ -8,6 +8,13 @@
  * REVISÃO: alterações reenviadas mantêm o número e ganham revisão: BI-01-2612-07 R1, R2…
  * (v3) Códigos antigos em letras (JP, AA…) viram números na ordem da aba Consultores e os protocolos
  *      já gravados são renumerados sozinhos (planilha + nome dos arquivos); o número antigo continua aceito.
+ * (v4) PERFIS e ANDAMENTO:
+ *  - Aba Consultores ganhou a coluna "Perfil": Consultor (só os próprios protocolos), Gestor (vê o painel de Gestão)
+ *    e Admin (Gestão + Gerenciar arquivos: abre/baixa protocolos de todos e muda o andamento).
+ *    Na 1ª execução todos viram "Consultor", menos o código 01, que vira "Admin" (se ninguém for Admin ainda).
+ *  - Aba "Andamento": histórico de situação de cada protocolo (Recebido → Em projeto → … → Venda fechada/Perdido).
+ *    Cada mudança é uma linha nova (nunca apaga) — a situação atual é a última linha do número.
+ *  - Aba Protocolos ganhou as colunas Modalidade, Cultura e Sistema (preenchidas sozinhas para os já gravados).
  *
  * ARMAZENAMENTO (v2):
  *  - A planilha guarda só o ÍNDICE (uma linha leve por revisão) → continua rápida com o passar dos anos.
@@ -25,8 +32,13 @@
  *     (a URL /exec continua a mesma)
  */
 const ABA_P = 'Protocolos', ABA_C = 'Consultores';
-const CAB_P = ['Número','Revisão','Número completo','Consultor','Código','Cliente','Propriedade','Município','Área (ha)','Tipo','Data do protocolo','Salvo em','Hash','Arquivo (ID)','Arquivo (link)'];
-const CAB_C = ['Nome','Código','PIN','Ativo','E-mail'];
+const ABA_A = 'Andamento';
+const CAB_P = ['Número','Revisão','Número completo','Consultor','Código','Cliente','Propriedade','Município','Área (ha)','Tipo','Data do protocolo','Salvo em','Hash','Arquivo (ID)','Arquivo (link)','Modalidade','Cultura','Sistema'];
+const CAB_C = ['Nome','Código','PIN','Ativo','E-mail','Perfil'];
+const CAB_A = ['Número','Situação','Responsável','Atualizado em','Observação'];
+const PERFIS = ['Consultor','Gestor','Admin'];
+const STATUS = ['Recebido','Em projeto','Projeto concluído','Proposta enviada','Venda fechada','Perdido','Cancelado'];
+const N_COLS = CAB_P.length;   // 18 (A..R)
 const COL_ARQ = 14;            // coluna N
 const N_INDICE = 13;           // colunas A..M = índice
 const MANTER_BACKUPS = 12;
@@ -67,18 +79,48 @@ function garantirAbas(){
   let c = ss.getSheetByName(ABA_C);
   if(!c) c = ss.insertSheet(ABA_C);
   if(c.getLastRow() === 0){
-    c.getRange('A:E').setNumberFormat('@');
-    c.appendRow(CAB_C); c.appendRow(['Nome do Consultor','01','1234','Sim','']); c.setFrozenRows(1);
+    c.getRange('A:F').setNumberFormat('@');
+    c.appendRow(CAB_C); c.appendRow(['Nome do Consultor','01','1234','Sim','','Admin']); c.setFrozenRows(1);
+  } else if(c.getRange(1, 6).getDisplayValue() !== 'Perfil'){
+    criarPerfis(c);                              // v4: coluna Perfil
   }
   let p = ss.getSheetByName(ABA_P);
   if(!p) p = ss.insertSheet(ABA_P);
   if(p.getLastRow() === 0){
-    p.getRange('A:O').setNumberFormat('@');
+    p.getRange('A:R').setNumberFormat('@');
     p.appendRow(CAB_P); p.setFrozenRows(1);
   } else if(p.getRange(1, COL_ARQ).getDisplayValue() !== CAB_P[COL_ARQ-1]){
     migrar(p);                                   // formato antigo → arquivos
   }
+  if(p.getRange(1, 16).getDisplayValue() !== CAB_P[15]) completar(p);   // v4: Modalidade/Cultura/Sistema
+  let a = ss.getSheetByName(ABA_A);
+  if(!a){ a = ss.insertSheet(ABA_A); a.getRange('A:E').setNumberFormat('@'); a.appendRow(CAB_A); a.setFrozenRows(1); }
   renumerar(c, p);                               // códigos em letras → números (BI-NN-…)
+}
+/* v4: coluna Perfil (Consultor / Gestor / Admin) com lista suspensa */
+function criarPerfis(c){
+  c.getRange(1, 6).setValue('Perfil');
+  const n = c.getLastRow();
+  if(n >= 2){
+    const v = c.getRange(2, 1, n-1, 6).getDisplayValues();
+    const temAdm = v.some(r => /^adm/i.test(String(r[5]).trim()));
+    c.getRange(2, 6, n-1, 1).setValues(v.map(r => [String(r[5]).trim() || (!temAdm && normCod(r[1]) === '01' ? 'Admin' : 'Consultor')]));
+  }
+  try{ c.getRange('F2:F').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(PERFIS, true).setAllowInvalid(false).build()); }catch(e){}
+}
+function perfilDe(x){ x = String(x || '').trim(); return /^adm/i.test(x) ? 'Admin' : /^ges/i.test(x) ? 'Gestor' : 'Consultor'; }
+/* v4: preenche Modalidade/Cultura/Sistema dos protocolos já gravados lendo os arquivos */
+function completar(sh){
+  sh.getRange(1, 16, 1, 3).setValues([CAB_P.slice(15)]);
+  const n = sh.getLastRow(); if(n < 2) return;
+  sh.getRange(2, COL_ARQ, n-1, 1).getDisplayValues().forEach((r, i) => {
+    const id = String(r[0] || ''); if(!id || id.charAt(0) === '{') return;
+    try{
+      const d = JSON.parse(Utilities.ungzip(DriveApp.getFileById(id).getBlob().setContentType('application/x-gzip')).getDataAsString('UTF-8'));
+      const f = d.form || {};
+      sh.getRange(i+2, 16, 1, 3).setNumberFormat('@').setValues([[f.modalidade || '', f.cultura || '', f.sistema || '']]);
+    }catch(e){}
+  });
 }
 /* números de consultor sempre com 2 dígitos: "1" → "01" */
 function normCod(x){ const s = String(x == null ? '' : x).trim().toUpperCase(); return /^\d+$/.test(s) ? (s.length < 2 ? '0' + s : s) : s; }
@@ -130,7 +172,7 @@ function migrar(sh){
       sh.getRange(i+2, COL_ARQ, 1, 2).setValues([[f.getId(), f.getUrl()]]);
     });
   }
-  sh.getRange(1, 1, 1, CAB_P.length).setValues([CAB_P]);
+  sh.getRange(1, 1, 1, 15).setValues([CAB_P.slice(0, 15)]);
 }
 function gravarArquivo(nome, dados, fmt){
   const pasta = subpasta('Dados'), arq = nome + '.json.gz';
@@ -164,10 +206,16 @@ function rotear(p){
   try{
     garantirAbas();
     switch(p.acao){
-      case 'consultores': return {ok:true, versao:3, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo}))};
+      case 'consultores': return {ok:true, versao:4, status:STATUS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
       case 'lista':  autenticar(p); return {ok:true, protocolos: listar(cod(p))};
-      case 'abrir':  autenticar(p); return abrir(cod(p), traduzir(p.numero), String(p.gz||'') === '1');
-      case 'salvar': autenticar(p); return salvar(p);
+      case 'abrir':
+        if(p.admCodigo){ autenticarPerfil(p, ['Admin']); return abrir(null, traduzir(p.numero), String(p.gz||'') === '1', p.rev); }
+        autenticar(p); return abrir(cod(p), traduzir(p.numero), String(p.gz||'') === '1', p.rev);
+      case 'salvar':
+        if(p.admCodigo) autenticarPerfil(p, ['Admin']); else autenticar(p);
+        return salvar(p, !!p.admCodigo);
+      case 'painel': return painel(autenticarPerfil(p, ['Gestor','Admin']));
+      case 'status': return mudarStatus(p, autenticarPerfil(p, ['Admin']));
     }
     return {ok:false, erro:'Ação inválida'};
   }catch(err){ return {ok:false, erro: String((err && err.message) || err)}; }
@@ -178,7 +226,15 @@ function consultores(){
   const sh = planilha().getSheetByName(ABA_C);
   return sh.getDataRange().getDisplayValues().slice(1)
     .filter(r => r[0] && r[1])
-    .map(r => ({nome:String(r[0]).trim(), codigo:normCod(r[1]), pin:String(r[2]).trim(), ativo:!/^n/i.test(String(r[3]||'Sim').trim())}));
+    .map(r => ({nome:String(r[0]).trim(), codigo:normCod(r[1]), pin:String(r[2]).trim(), ativo:!/^n/i.test(String(r[3]||'Sim').trim()), perfil:perfilDe(r[5])}));
+}
+/* v4: acesso de gestão — usuário (admCodigo/admPin) precisa ter um dos perfis */
+function autenticarPerfil(p, perfis){
+  const c = consultores().find(x => x.codigo === normCod(p.admCodigo));
+  if(!c || !c.ativo) throw new Error('Usuário não cadastrado ou inativo na planilha');
+  if(!c.pin || c.pin !== String(p.admPin||'').trim()) throw new Error('PIN inválido');
+  if(perfis.indexOf(c.perfil) < 0) throw new Error('Acesso restrito ao perfil ' + perfis.join(' ou ') + ' (seu perfil: ' + c.perfil + ')');
+  return c;
 }
 function autenticar(p){
   const c = consultores().find(x => x.codigo === cod(p));
@@ -189,23 +245,52 @@ function autenticar(p){
 function linhas(){
   const sh = planilha().getSheetByName(ABA_P);
   const n = sh.getLastRow(); if(n < 2) return [];
-  return sh.getRange(2, 1, n-1, N_INDICE).getDisplayValues().map((r,i) => ({
+  return sh.getRange(2, 1, n-1, N_COLS).getDisplayValues().map((r,i) => ({
     row:i+2, numero:r[0], rev:Number(r[1])||0, completo:r[2], consultor:r[3], codigo:normCod(r[4]), cliente:r[5], propriedade:r[6],
-    municipio:r[7], area:r[8], tipo:r[9], data:r[10], salvo:r[11], hash:r[12]}));
+    municipio:r[7], area:r[8], tipo:r[9], data:r[10], salvo:r[11], hash:r[12], link:r[14], modalidade:r[15], cultura:r[16], sistema:r[17]}));
+}
+/* v4: andamento (histórico de situação) — a última linha de cada número é a situação atual */
+function andamento(){
+  const sh = planilha().getSheetByName(ABA_A); if(!sh) return [];
+  const n = sh.getLastRow(); if(n < 2) return [];
+  return sh.getRange(2, 1, n-1, 5).getDisplayValues().filter(r => r[0])
+    .map(r => ({numero:r[0], status:r[1], resp:r[2], em:r[3], obs:r[4]}));
+}
+function situacoes(){ const m = {}; andamento().forEach(a => { m[a.numero] = a; }); return m; }
+function painel(u){
+  const adm = u.perfil === 'Admin';
+  return {ok:true, usuario:{nome:u.nome, codigo:u.codigo, perfil:u.perfil}, status:STATUS,
+    consultores: consultores().map(c => ({nome:c.nome, codigo:c.codigo, ativo:c.ativo, perfil:c.perfil})),
+    andamento: andamento(),
+    linhas: linhas().map(l => ({numero:l.numero, rev:l.rev, consultor:l.consultor, codigo:l.codigo, cliente:l.cliente, propriedade:l.propriedade,
+      municipio:l.municipio, area:l.area, tipo:l.tipo, data:l.data, salvo:l.salvo, modalidade:l.modalidade, cultura:l.cultura, sistema:l.sistema,
+      link: adm ? l.link : ''}))};
+}
+function mudarStatus(p, u){
+  const numero = traduzir(p.numero), st = String(p.status || '').trim();
+  if(STATUS.indexOf(st) < 0) throw new Error('Situação inválida: ' + st);
+  if(!ultimaRevisao(linhas(), numero)) throw new Error('Protocolo ' + numero + ' não encontrado');
+  const tz = Session.getScriptTimeZone(), em = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm:ss');
+  const it = {numero:numero, status:st, resp:u.nome, em:em, obs:String(p.obs || '').slice(0, 500)};
+  const sh = planilha().getSheetByName(ABA_A);
+  sh.appendRow([it.numero, it.status, it.resp, it.em, it.obs]);
+  return {ok:true, item:it};
 }
 function ultimaRevisao(L, numero){
   return L.filter(l => l.numero === numero).reduce((a,b) => (!a || b.rev > a.rev) ? b : a, null);
 }
 function listar(codigo){
-  const m = {};
+  const m = {}, st = situacoes();
   linhas().filter(l => l.codigo === codigo).forEach(l => { if(!m[l.numero] || l.rev > m[l.numero].rev) m[l.numero] = l; });
   return Object.keys(m).map(k => m[k]).sort((a,b) => String(b.salvo).localeCompare(String(a.salvo)))
-    .map(l => ({numero:l.numero, rev:l.rev, cliente:l.cliente, propriedade:l.propriedade, municipio:l.municipio, area:l.area, tipo:l.tipo, data:l.data, salvo:l.salvo}));
+    .map(l => ({numero:l.numero, rev:l.rev, cliente:l.cliente, propriedade:l.propriedade, municipio:l.municipio, area:l.area, tipo:l.tipo, data:l.data, salvo:l.salvo,
+      status:(st[l.numero] && st[l.numero].status) || 'Recebido'}));
 }
-function abrir(codigo, numero, aceitaGz){
-  const u = ultimaRevisao(linhas(), numero);
-  if(!u) throw new Error('Protocolo ' + numero + ' não encontrado');
-  if(u.codigo !== codigo) throw new Error('Este protocolo pertence a outro consultor');
+function abrir(codigo, numero, aceitaGz, rev){   // codigo null = Admin (qualquer consultor); rev vazio = última revisão
+  const L = linhas();
+  const u = (rev != null && String(rev) !== '') ? L.find(l => l.numero === numero && l.rev === Number(rev)) : ultimaRevisao(L, numero);
+  if(!u) throw new Error('Protocolo ' + numero + (rev != null && String(rev) !== '' ? ' R' + rev : '') + ' não encontrado');
+  if(codigo !== null && u.codigo !== codigo) throw new Error('Este protocolo pertence a outro consultor');
   const sh = planilha().getSheetByName(ABA_P);
   const arq = String(sh.getRange(u.row, COL_ARQ).getDisplayValue() || '');
   if(arq && arq.charAt(0) !== '{'){
@@ -217,7 +302,7 @@ function abrir(codigo, numero, aceitaGz){
   const dados = sh.getRange(u.row, COL_ARQ, 1, lc-COL_ARQ+1).getValues()[0].map(String).join('');
   return {ok:true, numero:u.numero, rev:u.rev, fmt:'json', dados:dados};
 }
-function salvar(p){
+function salvar(p, admin){   // admin = salvo por um Admin (pode alterar protocolo de outro consultor)
   const lock = LockService.getScriptLock(); lock.waitLock(30000);   // evita número duplicado em envios simultâneos
   try{
     const sh = planilha().getSheetByName(ABA_P), tz = Session.getScriptTimeZone(), L = linhas(), codigo = cod(p);
@@ -225,7 +310,7 @@ function salvar(p){
     if(numero){
       const u = ultimaRevisao(L, numero);
       if(!u) throw new Error('Protocolo ' + numero + ' não encontrado na planilha');
-      if(u.codigo !== codigo) throw new Error('Este protocolo pertence a outro consultor');
+      if(u.codigo !== codigo && !admin) throw new Error('Este protocolo pertence a outro consultor');
       if(u.hash && u.hash === p.hash) return {ok:true, numero:numero, rev:u.rev, igual:true};
       rev = u.rev + 1;
     } else {
@@ -239,7 +324,7 @@ function salvar(p){
     const r = p.resumo || {};
     sh.appendRow([numero, String(rev), completo, r.consultor||'', codigo, r.cliente||'', r.propriedade||'',
       r.municipio||'', String(r.area||''), r.tipo||'', r.data||'', Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm:ss'), p.hash||'',
-      f.getId(), f.getUrl()]);
+      f.getId(), f.getUrl(), r.modalidade||'', r.cultura||'', r.sistema||'']);
     return {ok:true, numero:numero, rev:rev};
   } finally { lock.releaseLock(); }
 }
