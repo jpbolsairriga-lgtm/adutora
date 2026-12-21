@@ -15,6 +15,8 @@
  *  - Aba "Andamento": histórico de situação de cada protocolo (Recebido → Em projeto → … → Venda fechada/Perdido).
  *    Cada mudança é uma linha nova (nunca apaga) — a situação atual é a última linha do número.
  *  - (v5) O consultor também pode marcar a situação dos próprios protocolos (em "Modificar Existente"); Admin marca de todos.
+ *  - (v6) Usuários cadastrados pelo app (tela "Usuários"): Admin cadastra qualquer perfil; Gestor cadastra só Consultor.
+ *    O código é gerado sozinho (próximo número livre, nunca reaproveitado). Nome não muda depois (os protocolos usam o nome).
  *  - Aba Protocolos ganhou as colunas Modalidade, Cultura e Sistema (preenchidas sozinhas para os já gravados).
  *
  * ARMAZENAMENTO (v2):
@@ -207,7 +209,7 @@ function rotear(p){
   try{
     garantirAbas();
     switch(p.acao){
-      case 'consultores': return {ok:true, versao:5, status:STATUS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
+      case 'consultores': return {ok:true, versao:6, status:STATUS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
       case 'lista':  autenticar(p); return {ok:true, protocolos: listar(cod(p))};
       case 'abrir':
         if(p.admCodigo){ autenticarPerfil(p, ['Admin']); return abrir(null, traduzir(p.numero), String(p.gz||'') === '1', p.rev); }
@@ -215,6 +217,8 @@ function rotear(p){
       case 'salvar':
         if(p.admCodigo) autenticarPerfil(p, ['Admin']); else autenticar(p);
         return salvar(p, !!p.admCodigo);
+      case 'usuarioNovo':   return usuarioNovo(p, autenticarPerfil(p, ['Gestor','Admin']));
+      case 'usuarioEditar': return usuarioEditar(p, autenticarPerfil(p, ['Gestor','Admin']));
       case 'painel': return painel(autenticarPerfil(p, ['Gestor','Admin']));
       case 'status':
         if(p.admCodigo) return mudarStatus(p, autenticarPerfil(p, ['Admin']));
@@ -232,7 +236,7 @@ function consultores(){
   const sh = planilha().getSheetByName(ABA_C);
   return sh.getDataRange().getDisplayValues().slice(1)
     .filter(r => r[0] && r[1])
-    .map(r => ({nome:String(r[0]).trim(), codigo:normCod(r[1]), pin:String(r[2]).trim(), ativo:!/^n/i.test(String(r[3]||'Sim').trim()), perfil:perfilDe(r[5])}));
+    .map(r => ({nome:String(r[0]).trim(), codigo:normCod(r[1]), pin:String(r[2]).trim(), ativo:!/^n/i.test(String(r[3]||'Sim').trim()), email:String(r[4]||'').trim(), perfil:perfilDe(r[5])}));
 }
 /* v4: acesso de gestão — usuário (admCodigo/admPin) precisa ter um dos perfis */
 function autenticarPerfil(p, perfis){
@@ -241,6 +245,46 @@ function autenticarPerfil(p, perfis){
   if(!c.pin || c.pin !== String(p.admPin||'').trim()) throw new Error('PIN inválido');
   if(perfis.indexOf(c.perfil) < 0) throw new Error('Acesso restrito ao perfil ' + perfis.join(' ou ') + ' (seu perfil: ' + c.perfil + ')');
   return c;
+}
+/* v6: cadastro de usuários pelo app. Gestor só cria/altera "Consultor" (não pode se promover nem mexer em Gestor/Admin) */
+function validarPin(x){ x = String(x || '').trim(); if(!/^\d{4,6}$/.test(x)) throw new Error('O PIN precisa ter de 4 a 6 números'); return x; }
+function validarEmail(x){ x = String(x || '').trim(); if(x && !/^[^\s@=]+@[^\s@]+\.[^\s@]+$/.test(x)) throw new Error('E-mail inválido'); return x; }
+function validarPerfil(x, u){
+  if(PERFIS.indexOf(x) < 0) throw new Error('Perfil inválido');
+  if(u.perfil !== 'Admin' && x !== 'Consultor') throw new Error('Só um Admin pode dar o perfil ' + x);
+  return x;
+}
+function chaveNome(s){ return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); }
+function usuarioNovo(p, u){
+  const nome = String(p.nome || '').replace(/\s+/g, ' ').trim();
+  if(nome.length < 3 || nome.length > 60 || !/^[A-Za-z\u00C0-\u00FF]/.test(nome)) throw new Error('Informe o nome do usuário');
+  const pin = validarPin(p.novoPin), email = validarEmail(p.email), perfil = validarPerfil(String(p.perfil || 'Consultor'), u);
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    const lista = consultores();
+    const igual = lista.find(c => chaveNome(c.nome) === chaveNome(nome));
+    if(igual) throw new Error('Já existe um usuário com este nome (código ' + igual.codigo + (igual.ativo ? '' : ', inativo') + ')');
+    let max = 0;                                   // nunca reaproveita número: olha usuários (ativos ou não) e protocolos gravados
+    lista.concat(linhas()).forEach(c => { if(/^\d+$/.test(c.codigo)) max = Math.max(max, parseInt(c.codigo, 10)); });
+    const codigo = pad2(max + 1), sh = planilha().getSheetByName(ABA_C);
+    sh.getRange(sh.getLastRow() + 1, 1, 1, 6).setNumberFormat('@').setValues([[nome, codigo, pin, 'Sim', email, perfil]]);
+    return {ok:true, usuario:{nome:nome, codigo:codigo, ativo:true, perfil:perfil, email:email}};
+  } finally { lock.releaseLock(); }
+}
+function usuarioEditar(p, u){                       // perfil, ativo, e-mail e (se informada) senha nova
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    const alvo = normCod(p.codigo), c = consultores().find(x => x.codigo === alvo);
+    if(!c) throw new Error('Usuário não encontrado');
+    if(u.perfil !== 'Admin' && c.perfil !== 'Consultor') throw new Error('Só um Admin pode alterar um ' + c.perfil);
+    const perfil = validarPerfil(String(p.perfil || c.perfil), u), email = validarEmail(p.email), ativo = String(p.ativo) !== 'Não';
+    const pin = String(p.novoPin || '').trim() ? validarPin(p.novoPin) : c.pin;
+    if(alvo === u.codigo && (!ativo || perfil !== u.perfil)) throw new Error('Você não pode desativar nem mudar o perfil do seu próprio usuário');
+    const sh = planilha().getSheetByName(ABA_C);
+    const i = sh.getDataRange().getDisplayValues().findIndex((r, k) => k > 0 && r[0] && normCod(r[1]) === alvo);
+    sh.getRange(i + 1, 3, 1, 4).setNumberFormat('@').setValues([[pin, ativo ? 'Sim' : 'Não', email, perfil]]);
+    return {ok:true, usuario:{nome:c.nome, codigo:alvo, ativo:ativo, perfil:perfil, email:email}};
+  } finally { lock.releaseLock(); }
 }
 function autenticar(p){
   const c = consultores().find(x => x.codigo === cod(p));
@@ -266,7 +310,7 @@ function situacoes(){ const m = {}; andamento().forEach(a => { m[a.numero] = a; 
 function painel(u){
   const adm = u.perfil === 'Admin';
   return {ok:true, usuario:{nome:u.nome, codigo:u.codigo, perfil:u.perfil}, status:STATUS,
-    consultores: consultores().map(c => ({nome:c.nome, codigo:c.codigo, ativo:c.ativo, perfil:c.perfil})),
+    consultores: consultores().map(c => ({nome:c.nome, codigo:c.codigo, ativo:c.ativo, perfil:c.perfil, email:c.email})),
     andamento: andamento(),
     linhas: linhas().map(l => ({numero:l.numero, rev:l.rev, consultor:l.consultor, codigo:l.codigo, cliente:l.cliente, propriedade:l.propriedade,
       municipio:l.municipio, area:l.area, tipo:l.tipo, data:l.data, salvo:l.salvo, modalidade:l.modalidade, cultura:l.cultura, sistema:l.sistema,
