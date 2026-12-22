@@ -40,25 +40,28 @@ async function avisar(){
   if(novos.length === 1){
     var a = novos[0];
     titulo = a.status + " — " + a.numero;
-    corpo = (a.cliente || "") + (a.propriedade ? " · " + a.propriedade : "") + "\nMarcado por " + a.resp + (a.obs ? ": “" + a.obs + "”" : "");
+    corpo = (a.cliente || "") + (a.propriedade ? " · " + a.propriedade : "") + "\n" + (a.tipo === "msg" ? "" : "Por ") + a.resp + (a.obs ? ": “" + a.obs + "”" : "");
   } else if(novos.length > 1){
     titulo = novos.length + " novidades nos seus protocolos";
     corpo = novos.slice(0, 4).map(function(a){ return a.numero + ": " + a.status + (a.cliente ? " (" + a.cliente + ")" : ""); }).join("\n");
   } else if(teste){
     titulo = "Notificações ativas ✓";
-    corpo = "Este aparelho vai avisar quando a situação de um protocolo seu mudar.";
+    corpo = "Este aparelho vai avisar a cada novidade nos seus protocolos.";
   } else {
     titulo = "Protocolo de Projetos";
     corpo = "Há novidades nos seus protocolos — toque para ver.";
   }
   self.clients.matchAll({type:"window", includeUncontrolled:true}).then(function(cs){ cs.forEach(function(c){ c.postMessage({tipo:"avisos"}); }); });
-  return self.registration.showNotification(titulo, {body:corpo, icon:"icon-192.png", badge:"icon-192.png", tag:"protocolo-avisos", renotify:true, data:{url:"./protocolo.html"}});
+  var um = novos.length === 1 && novos[0].fluxo ? novos[0].numero : "";   // v1.25: tocar abre o protocolo
+  return self.registration.showNotification(titulo, {body:corpo, icon:"icon-192.png", badge:"icon-192.png", tag:"protocolo-avisos", renotify:true,
+    data:{url:"./protocolo.html" + (um ? "#p=" + encodeURIComponent(um) : ""), numero:um}});
 }
 self.addEventListener("push", function(e){ e.waitUntil(avisar()); });
 self.addEventListener("notificationclick", function(e){
   e.notification.close();
+  var d = e.notification.data || {};
   e.waitUntil(self.clients.matchAll({type:"window", includeUncontrolled:true}).then(function(cs){
-    for(var i = 0; i < cs.length; i++){ if(cs[i].url.indexOf("protocolo.html") >= 0 && "focus" in cs[i]){ cs[i].postMessage({tipo:"avisos"}); return cs[i].focus(); } }
-    return self.clients.openWindow("./protocolo.html");
+    for(var i = 0; i < cs.length; i++){ if(cs[i].url.indexOf("protocolo.html") >= 0 && "focus" in cs[i]){ cs[i].postMessage({tipo:"avisos", abrir:d.numero || ""}); return cs[i].focus(); } }
+    return self.clients.openWindow(d.url || "./protocolo.html");
   }));
 });

@@ -26,6 +26,16 @@
  *    A aba Andamento ganhou a coluna F "Aviso" (quantos aparelhos foram notificados).
  *    Ao atualizar para a v9: execute "configurar" de novo e AUTORIZE (agora pede "conectar a um serviço externo").
  *  - Aba Protocolos ganhou as colunas Modalidade, Cultura e Sistema (preenchidas sozinhas para os já gravados).
+ *  - (v10) FLUXO DE PROJETOS sem e-mail: Consultor → Projetista (orçamento) → Gerente/Admin (validação) → Consultor.
+ *    Perfil novo "Projetista". Cada protocolo no fluxo ganha uma pasta em "Projetos" (ao lado da planilha):
+ *      01 Consultor (o que o consultor enviou pelo app) · 02 Trabalho (onde o projetista trabalha: Excel, DWG, KML…)
+ *      03 Versões (cópias CONGELADAS de cada envio para validação: V1, V2… + o que o gerente alterou)
+ *      04 Liberado (PDFs aprovados — o consultor só baixa o que foi liberado) · 05 Mensagens (anexos das conversas)
+ *    Aba "Fluxo": um protocolo por linha (projetista, pasta, versão…). Aba "Linha do tempo": cada envio, mensagem,
+ *    mudança de situação, versão, aprovação/devolução e alerta (com quem foi avisado). A situação continua na aba
+ *    Andamento. Alerta automático (dias úteis, 8h) quando a etapa fica parada 3 dias úteis ou mais.
+ *    A pasta "Projetos" é compartilhada sozinha (editor) com o e-mail de cada Projetista ativo da aba Consultores.
+ *    Ao atualizar para a v10: execute "configurar" (cria as abas, a pasta Projetos e o alerta diário).
  *
  * ARMAZENAMENTO (v2):
  *  - A planilha guarda só o ÍNDICE (uma linha leve por revisão) → continua rápida com o passar dos anos.
@@ -47,8 +57,11 @@ const ABA_A = 'Andamento';
 const CAB_P = ['Número','Revisão','Número completo','Consultor','Código','Cliente','Propriedade','Município','Área (ha)','Tipo','Data do protocolo','Salvo em','Hash','Arquivo (ID)','Arquivo (link)','Modalidade','Cultura','Sistema'];
 const CAB_C = ['Nome','Código','PIN','Ativo','E-mail','Perfil'];
 const CAB_A = ['Número','Situação','Responsável','Atualizado em','Observação','Aviso'];
-const PERFIS = ['Consultor','Gestor','Admin'];
-const STATUS = ['Recebido','Em projeto','Projeto concluído','Proposta enviada','Venda fechada','Perdido','Cancelado'];
+const PERFIS = ['Consultor','Projetista','Gestor','Admin'];
+/* v10: situações do fluxo + as antigas (Recebido/Em projeto/Projeto concluído) continuam aceitas p/ os protocolos já gravados */
+const STATUS = ['Enviado à engenharia','Em orçamento','Pendência com consultor','Aguardando validação','Ajustes solicitados','Liberado ao consultor',
+  'Proposta enviada','Venda fechada','Perdido','Cancelado','Recebido','Em projeto','Projeto concluído'];
+const ATIVOS = ['Enviado à engenharia','Em orçamento','Pendência com consultor','Aguardando validação','Ajustes solicitados','Liberado ao consultor'];
 const N_COLS = CAB_P.length;   // 18 (A..R)
 const COL_ARQ = 14;            // coluna N
 const N_INDICE = 13;           // colunas A..M = índice
@@ -57,6 +70,12 @@ const MANTER_BACKUPS = 12;
 const ABA_N = 'Notificações';
 const CAB_N = ['Código','Endpoint','Ativado em','Aparelho','Último envio'];
 const PUSH_SUB = 'https://jpbolsairriga-lgtm.github.io/adutora/protocolo/';   // contato exigido pelo Web Push (claim "sub")
+/* v10: fluxo de projetos */
+const ABA_F = 'Fluxo', ABA_T = 'Linha do tempo';
+const CAB_F = ['Número','Projetista','Pasta (ID)','Versão','Enviado p/ validação em','Alerta em','Pasta (link)','Entrou no fluxo em'];
+const CAB_T = ['Número','Em','Código','Nome','Tipo','Texto','Arquivos','Avisados','Situação'];
+const SUBS = {consultor:'01 Consultor', trabalho:'02 Trabalho', versoes:'03 Versões', liberado:'04 Liberado', mensagens:'05 Mensagens'};
+const MAX_UP = 25 * 1024 * 1024;                 // 25 MB por arquivo enviado pelo app (o Apps Script aceita ~50 MB por chamada)
 
 /* planilha usada: a do próprio script (Extensões → Apps Script) ou, se o script foi criado solto,
    uma planilha "Protocolos Bolsa Irriga" criada automaticamente no seu Drive. */
@@ -87,6 +106,10 @@ function configurar(){
   backupSemanal();
   try{ chavePush(); UrlFetchApp.fetch('https://fcm.googleapis.com/', {muteHttpExceptions:true}); Logger.log('Notificações prontas.'); }   // v9: chaves + autorização de "serviço externo"
   catch(err){ Logger.log('Notificações indisponíveis: ' + err); }
+  subpasta('Projetos');                                                        // v10: fluxo de projetos
+  try{ instalarAlertas(); Logger.log('Alerta diário (3 dias úteis parado) ligado.'); }catch(err){ Logger.log('Alerta diário não instalado: ' + err); }
+  try{ Logger.log('Projetistas com acesso à pasta Projetos: ' + sincronizarProjetistas()); }catch(err){ Logger.log('Compartilhamento da pasta Projetos: ' + err); }
+  Logger.log('Pastas dos projetos (fluxo): ' + subpasta('Projetos').getUrl());
   Logger.log('Planilha pronta: ' + planilha().getUrl());
   Logger.log('Arquivos dos protocolos: ' + subpasta('Dados').getUrl());
   Logger.log('Backups semanais: ' + subpasta('Backups').getUrl());
@@ -114,6 +137,13 @@ function garantirAbas(){
   if(!a){ a = ss.insertSheet(ABA_A); a.getRange('A:F').setNumberFormat('@'); a.appendRow(CAB_A); a.setFrozenRows(1); }
   else if(a.getRange(1, 6).getDisplayValue() !== 'Aviso') a.getRange(1, 6).setValue('Aviso');   // v8
   if(!ss.getSheetByName(ABA_N)){ const n = ss.insertSheet(ABA_N); n.getRange('A:E').setNumberFormat('@'); n.appendRow(CAB_N); n.setFrozenRows(1); }   // v9
+  if(!ss.getSheetByName(ABA_F)){ const f = ss.insertSheet(ABA_F); f.getRange('A:H').setNumberFormat('@'); f.appendRow(CAB_F); f.setFrozenRows(1); }   // v10
+  if(!ss.getSheetByName(ABA_T)){ const t = ss.insertSheet(ABA_T); t.getRange('A:I').setNumberFormat('@'); t.appendRow(CAB_T); t.setFrozenRows(1); }
+  const props = PropertiesService.getScriptProperties();
+  if(props.getProperty('PERFIS_V') !== '10'){                                   // v10: lista suspensa do Perfil ganha "Projetista"
+    try{ c.getRange('F2:F').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(PERFIS, true).setAllowInvalid(false).build()); }catch(e){}
+    props.setProperty('PERFIS_V', '10');
+  }
   renumerar(c, p);                               // códigos em letras → números (BI-NN-…)
 }
 /* v4: coluna Perfil (Consultor / Gestor / Admin) com lista suspensa */
@@ -127,7 +157,7 @@ function criarPerfis(c){
   }
   try{ c.getRange('F2:F').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(PERFIS, true).setAllowInvalid(false).build()); }catch(e){}
 }
-function perfilDe(x){ x = String(x || '').trim(); return /^adm/i.test(x) ? 'Admin' : /^ges/i.test(x) ? 'Gestor' : 'Consultor'; }
+function perfilDe(x){ x = String(x || '').trim(); return /^adm/i.test(x) ? 'Admin' : /^ges/i.test(x) ? 'Gestor' : /^proj/i.test(x) ? 'Projetista' : 'Consultor'; }
 /* v4: preenche Modalidade/Cultura/Sistema dos protocolos já gravados lendo os arquivos */
 function completar(sh){
   sh.getRange(1, 16, 1, 3).setValues([CAB_P.slice(15)]);
@@ -223,9 +253,10 @@ function saida(o){ return ContentService.createTextOutput(JSON.stringify(o)).set
 
 function rotear(p){
   try{
+    _CONS = null;
     garantirAbas();
     switch(p.acao){
-      case 'consultores': return {ok:true, versao:9, pushChave:chavePushSegura(), status:STATUS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
+      case 'consultores': return {ok:true, versao:10, pushChave:chavePushSegura(), status:STATUS, perfis:PERFIS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
       case 'lista':  autenticar(p); return {ok:true, protocolos: listar(cod(p))};
       case 'abrir':
         if(p.admCodigo){ autenticarPerfil(p, ['Admin']); return abrir(null, traduzir(p.numero), String(p.gz||'') === '1', p.rev); }
@@ -241,6 +272,12 @@ function rotear(p){
       case 'pushInscrever': return pushInscrever(p, autenticar(p));
       case 'pushCancelar':  return pushCancelar(p, autenticar(p));
       case 'pushTestar':    return pushTestar(autenticar(p));
+      case 'fluxo':      return fluxoLista(autenticar(p));                  // v10: fluxo de projetos
+      case 'protocolo':  return protoDetalhe(autenticar(p), traduzir(p.numero));
+      case 'fluxoAcao':  return fluxoAcao(autenticar(p), p);
+      case 'upload':     return upload(autenticar(p), p);
+      case 'baixar':     return baixarArq(autenticar(p), p);
+      case 'enviarEng':  return enviarEng(autenticar(p), p);
       case 'status':
         if(p.admCodigo) return mudarStatus(p, autenticarPerfil(p, ['Admin']));
         { const c = autenticar(p), u = ultimaRevisao(linhas(), traduzir(p.numero));      // v5: consultor marca a situação dos SEUS protocolos
@@ -253,9 +290,11 @@ function rotear(p){
 }
 function cod(p){ return normCod(p.codigo); }
 
+let _CONS = null;   // v10: lista lida uma vez por chamada
 function consultores(){
+  if(_CONS) return _CONS;
   const sh = planilha().getSheetByName(ABA_C);
-  return sh.getDataRange().getDisplayValues().slice(1)
+  return _CONS = sh.getDataRange().getDisplayValues().slice(1)
     .filter(r => r[0] && r[1])
     .map(r => ({nome:String(r[0]).trim(), codigo:normCod(r[1]), pin:String(r[2]).trim(), ativo:!/^n/i.test(String(r[3]||'Sim').trim()), email:String(r[4]||'').trim(), perfil:perfilDe(r[5])}));
 }
@@ -289,7 +328,7 @@ function usuarioNovo(p, u){
     lista.concat(linhas()).forEach(c => { if(/^\d+$/.test(c.codigo)) max = Math.max(max, parseInt(c.codigo, 10)); });
     const codigo = pad2(max + 1), sh = planilha().getSheetByName(ABA_C);
     sh.getRange(sh.getLastRow() + 1, 1, 1, 6).setNumberFormat('@').setValues([[nome, codigo, pin, 'Sim', email, perfil]]);
-    return {ok:true, usuario:{nome:nome, codigo:codigo, ativo:true, perfil:perfil, email:email}};
+    return {ok:true, usuario:{nome:nome, codigo:codigo, ativo:true, perfil:perfil, email:email}, pasta:compartilharSeguro(perfil)};
   } finally { lock.releaseLock(); }
 }
 function usuarioEditar(p, u){                       // perfil, ativo, e-mail e (se informada) senha nova
@@ -304,7 +343,7 @@ function usuarioEditar(p, u){                       // perfil, ativo, e-mail e (
     const sh = planilha().getSheetByName(ABA_C);
     const i = sh.getDataRange().getDisplayValues().findIndex((r, k) => k > 0 && r[0] && normCod(r[1]) === alvo);
     sh.getRange(i + 1, 3, 1, 4).setNumberFormat('@').setValues([[pin, ativo ? 'Sim' : 'Não', email, perfil]]);
-    return {ok:true, usuario:{nome:c.nome, codigo:alvo, ativo:ativo, perfil:perfil, email:email}};
+    return {ok:true, usuario:{nome:c.nome, codigo:alvo, ativo:ativo, perfil:perfil, email:email}, pasta:compartilharSeguro(perfil === 'Projetista' || c.perfil === 'Projetista' ? 'Projetista' : '')};
   } finally { lock.releaseLock(); }
 }
 /* v7: o próprio usuário troca o PIN (precisa do PIN atual). Fica gravado na coluna PIN, como antes, + data na coluna G */
@@ -356,6 +395,14 @@ function mudarStatus(p, u){
   const numero = traduzir(p.numero), st = String(p.status || '').trim();
   if(STATUS.indexOf(st) < 0) throw new Error('Situação inválida: ' + st);
   if(!ultimaRevisao(linhas(), numero)) throw new Error('Protocolo ' + numero + ' não encontrado');
+  { const f = fluxos()[numero];                    // v10: protocolo no fluxo → evento na linha do tempo (avisa quem participa)
+    if(f && f.entrou){
+      if(u.perfil !== 'Admin' && ['Proposta enviada','Venda fechada','Perdido','Cancelado'].indexOf(st) < 0)
+        throw new Error('Este protocolo está no fluxo de projetos: essa situação muda pelas ações do fluxo');
+      const l = ultimas()[numero], ev = evento(l, f, u, 'situacao', String(p.obs || '').slice(0, 500), [], participantes(l, f, st), st);
+      return {ok:true, item:{numero:numero, status:st, resp:u.nome, em:ev.em, obs:String(p.obs || '').slice(0, 500), aviso:ev.texto},
+        aviso:{para:ev.para.map(c => nomeDe(c)).join(', ') || '—', push:ev.push, texto:ev.texto}};
+    } }
   const tz = Session.getScriptTimeZone(), em = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm:ss');
   const it = {numero:numero, status:st, resp:u.nome, em:em, obs:String(p.obs || '').slice(0, 500), aviso:''};
   const sh = planilha().getSheetByName(ABA_A);
@@ -378,16 +425,20 @@ function avisos(c, desde){
   linhas().forEach(l => { if(!dono[l.numero] || l.rev > dono[l.numero].rev) dono[l.numero] = l; });
   const lim = Utilities.formatDate(new Date(Date.now() - 60 * 864e5), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
   const corte = String(desde || '') > lim ? String(desde) : lim;
-  const L = andamento().filter(a => dono[a.numero] && dono[a.numero].codigo === c.codigo && a.resp !== c.nome && a.em > corte)
-    .sort((a, b) => b.em.localeCompare(a.em)).slice(0, 50)
-    .map(a => { const l = dono[a.numero]; return {numero:a.numero, status:a.status, resp:a.resp, em:a.em, obs:a.obs, cliente:l.cliente, propriedade:l.propriedade}; });
+  const F = fluxos();                              // v10: protocolos no fluxo usam a linha do tempo (quem foi avisado em cada evento)
+  const L = andamento().filter(a => dono[a.numero] && dono[a.numero].codigo === c.codigo && a.resp !== c.nome && a.em > corte && !(F[a.numero] && F[a.numero].entrou))
+    .map(a => { const l = dono[a.numero]; return {numero:a.numero, status:a.status, resp:a.resp, em:a.em, obs:a.obs, cliente:l.cliente, propriedade:l.propriedade}; })
+    .concat(eventos().filter(e => e.em > corte && e.para.indexOf(c.codigo) >= 0 && e.codigo !== c.codigo && dono[e.numero])
+      .map(e => { const l = dono[e.numero]; return {numero:e.numero, status:e.situacao || ROT_TIPO[e.tipo] || 'Novidade', resp:e.nome, em:e.em,
+        obs:String(e.texto || '').slice(0, 200), cliente:l.cliente, propriedade:l.propriedade, tipo:e.tipo, fluxo:true}; }))
+    .sort((a, b) => b.em.localeCompare(a.em)).slice(0, 50);
   const cache = CacheService.getScriptCache(), teste = cache.get('pushTeste_' + c.codigo);   // v9: notificação de teste
   if(teste) cache.remove('pushTeste_' + c.codigo);
   return {ok:true, avisos:L, teste:!!teste};
 }
 
 /* ---------- v9: notificações (Web Push com chaves VAPID, assinatura ECDSA P-256 feita aqui mesmo) ---------- */
-function abaNotif(){ garantirAbas(); return planilha().getSheetByName(ABA_N); }
+function abaNotif(){ const sh = planilha().getSheetByName(ABA_N); if(sh) return sh; garantirAbas(); return planilha().getSheetByName(ABA_N); }
 function pushInscrever(p, c){
   const ep = String(p.endpoint || '').trim();
   if(!/^https:\/\/[^\s"'<>]+$/.test(ep) || ep.length > 1500) throw new Error('Endereço de notificação inválido');
@@ -512,6 +563,361 @@ function bytesTxt(t){ return uns(Utilities.newBlob(t).getBytes()); }
 function bytesBig(b){ let x = BigInt(0); b.forEach(v => { x = (x << BigInt(8)) + BigInt(v & 255); }); return x; }
 function bigBytes(x){ const o = new Array(32); for(let i = 31; i >= 0; i--){ o[i] = Number(x & BigInt(255)); x >>= BigInt(8); } return o; }
 function b64url(b){ return Utilities.base64EncodeWebSafe(sem(b)).replace(/=+$/, ''); }
+/* ======================= v10: FLUXO DE PROJETOS =======================
+   Consultor → Projetista (orçamento) → Gerente/Admin (validação) → Consultor. Sem e-mail: arquivos no Drive, conversa
+   na aba "Linha do tempo", situação na aba Andamento, avisos pelas notificações do app.
+   "Com quem está a bola" sai da situação atual: fila dos projetistas, projetista, gerente (Admin) ou consultor dono. */
+const ROT_TIPO = {envio:'Enviado à engenharia', assumir:'Em orçamento', pedido:'Pendência com consultor', resposta:'Resposta do consultor',
+  versao:'Aguardando validação', devolvido:'Ajustes solicitados', aprovado:'Liberado ao consultor', situacao:'Situação', msg:'Mensagem', alerta:'Atrasado'};
+function agora(){ return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'); }
+function seguro(x){ x = String(x == null ? '' : x); return /^[=+\-@]/.test(x) ? "'" + x : x; }   // texto nunca vira fórmula
+const interno = u => u.perfil === 'Admin' || u.perfil === 'Projetista';                          // vê arquivos originais
+const podeVer = (u, l) => u.perfil !== 'Consultor' || l.codigo === u.codigo;
+function nomeDe(cod){ const c = consultores().find(x => x.codigo === cod); return c ? c.nome : (cod || ''); }
+function codigosPerfil(perfil){ return consultores().filter(c => c.ativo && c.perfil === perfil).map(c => c.codigo); }
+function ultimas(){ const m = {}; linhas().forEach(l => { if(!m[l.numero] || l.rev > m[l.numero].rev) m[l.numero] = l; }); return m; }
+
+/* ---- aba Fluxo (um protocolo por linha) ---- */
+function fluxos(){
+  const sh = planilha().getSheetByName(ABA_F), m = {}; if(!sh) return m;
+  const n = sh.getLastRow(); if(n < 2) return m;
+  sh.getRange(2, 1, n-1, CAB_F.length).getDisplayValues().forEach((r, i) => {
+    if(r[0]) m[r[0]] = {row:i+2, numero:r[0], projetista:normCod(r[1]), pasta:r[2], versao:Number(r[3])||0, envioEm:r[4], alerta:r[5], link:r[6], entrou:r[7]};
+  });
+  return m;
+}
+function salvarFluxo(f){
+  const sh = planilha().getSheetByName(ABA_F);
+  if(!f.row) f.row = sh.getLastRow() + 1;
+  sh.getRange(f.row, 1, 1, CAB_F.length).setNumberFormat('@')
+    .setValues([[f.numero, f.projetista || '', f.pasta || '', String(f.versao || 0), f.envioEm || '', f.alerta || '', f.link || '', f.entrou || '']]);
+}
+/* ---- aba Linha do tempo ---- */
+function eventos(numero){
+  const sh = planilha().getSheetByName(ABA_T); if(!sh) return [];
+  const n = sh.getLastRow(); if(n < 2) return [];
+  return sh.getRange(2, 1, n-1, CAB_T.length).getDisplayValues().filter(r => r[0] && (!numero || r[0] === numero)).map(r => {
+    let arq = []; try{ arq = r[6] ? JSON.parse(r[6]) : []; }catch(e){}
+    return {numero:r[0], em:r[1], codigo:normCod(r[2]), nome:r[3], tipo:r[4], texto:String(r[5]).replace(/^'/, ''), arquivos:arq,
+      para:r[7] ? String(r[7]).split(',').map(normCod) : [], situacao:r[8]};
+  });
+}
+/* grava o evento (e a situação nova, se houver) e notifica quem precisa saber */
+function evento(l, f, u, tipo, texto, arquivos, para, situacao){
+  const em = agora(), P = [];
+  (para || []).forEach(c => { c = normCod(c); if(c && c !== u.codigo && P.indexOf(c) < 0) P.push(c); });
+  planilha().getSheetByName(ABA_T).appendRow([l.numero, em, u.codigo || '', u.nome, tipo, seguro(String(texto || '').slice(0, 3000)),
+    arquivos && arquivos.length ? JSON.stringify(arquivos) : '', P.join(','), situacao || '']);
+  if(situacao) planilha().getSheetByName(ABA_A).appendRow([l.numero, situacao, u.nome, em, seguro(String(texto || '').slice(0, 500)), '']);
+  SpreadsheetApp.flush();                          // o aparelho busca o texto logo depois do toque
+  let n = 0, erro = '';
+  P.forEach(c => { try{ n += notificar(c); }catch(err){ erro = String((err && err.message) || err).slice(0, 120); } });
+  const txt = erro ? 'Falha na notificação: ' + erro : P.length ? (n ? 'Notificado em ' + n + ' aparelho(s)' : 'Sem aparelho com notificação ativa') : '';
+  if(situacao && txt){ const a = planilha().getSheetByName(ABA_A); a.getRange(a.getLastRow(), 6).setValue(txt); }
+  return {em:em, para:P, push:n, texto:txt};
+}
+/* com quem está a bola */
+function comQuem(sit, f, l){
+  switch(sit){
+    case 'Enviado à engenharia': return f && f.projetista ? {tipo:'pessoa', cod:f.projetista} : {tipo:'fila'};
+    case 'Em orçamento': case 'Ajustes solicitados': return f && f.projetista ? {tipo:'pessoa', cod:f.projetista} : {tipo:'fila'};
+    case 'Pendência com consultor': case 'Liberado ao consultor': case 'Proposta enviada': return {tipo:'pessoa', cod:l.codigo};
+    case 'Aguardando validação': return {tipo:'gerente'};
+  }
+  return {tipo:'nenhum'};
+}
+function rotuloQuem(q){ return q.tipo === 'pessoa' ? nomeDe(q.cod) : q.tipo === 'fila' ? 'Fila dos projetistas' : q.tipo === 'gerente' ? 'Gerente de engenharia' : ''; }
+function alvos(q){ return q.tipo === 'pessoa' ? [q.cod] : q.tipo === 'fila' ? projetistasOuGerente() : q.tipo === 'gerente' ? codigosPerfil('Admin') : []; }
+function comigo(q, u){ return q.tipo === 'pessoa' ? q.cod === u.codigo : q.tipo === 'fila' ? (u.perfil === 'Projetista' || (u.perfil === 'Admin' && !codigosPerfil('Projetista').length)) : q.tipo === 'gerente' ? u.perfil === 'Admin' : false; }
+function projetistasOuGerente(){ const p = codigosPerfil('Projetista'); return p.length ? p : codigosPerfil('Admin'); }
+/* quem acompanha a conversa: consultor dono, projetista (ou todos, se ninguém assumiu) e o gerente quando já participou/está validando */
+function participantes(l, f, sit){
+  const P = [l.codigo].concat(f && f.projetista ? [f.projetista] : projetistasOuGerente()), adm = codigosPerfil('Admin');
+  if(sit === 'Aguardando validação') return P.concat(adm);
+  const quem = {}; eventos(l.numero).forEach(e => { quem[e.codigo] = 1; });
+  return P.concat(adm.filter(c => quem[c]));
+}
+function diasUteis(em){
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(em || '')); if(!m) return 0;
+  const x = new Date(+m[1], +m[2] - 1, +m[3]), hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  let n = 0;
+  for(let i = 0; i < 3660; i++){ x.setDate(x.getDate() + 1); if(x > hoje) break; const w = x.getDay(); if(w !== 0 && w !== 6) n++; }
+  return n;
+}
+
+/* ---- pastas no Drive ---- */
+function pastaProj(f, l){
+  if(f.pasta){ try{ const p = DriveApp.getFolderById(f.pasta); if(p && !p.isTrashed()) return p; }catch(e){} }
+  const nome = (l.numero + ' - ' + [l.cliente, l.propriedade].filter(x => x).join(' - ')).replace(/[\\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const p = subpasta('Projetos').createFolder(nome);
+  Object.keys(SUBS).forEach(k => p.createFolder(SUBS[k]));
+  f.pasta = p.getId(); f.link = p.getUrl(); salvarFluxo(f);
+  return p;
+}
+function subDe(p, k){ const nome = SUBS[k] || k, it = p.getFoldersByName(nome); return it.hasNext() ? it.next() : p.createFolder(nome); }
+function listarPasta(p, pref, out, prof){
+  out = out || []; pref = pref || ''; prof = prof || 0;
+  const it = p.getFiles(), tz = Session.getScriptTimeZone();
+  while(it.hasNext() && out.length < 300){
+    const a = it.next(), nome = a.getName();
+    out.push({id:a.getId(), nome:pref + nome, tam:a.getSize(), mod:Utilities.formatDate(a.getLastUpdated(), tz, 'yyyy-MM-dd HH:mm:ss'), url:a.getUrl(),
+      pdf:/\.pdf$/i.test(nome) || a.getMimeType() === 'application/pdf'});
+  }
+  if(prof < 3){ const ps = p.getFolders(); while(ps.hasNext()){ const q = ps.next(); listarPasta(q, pref + q.getName() + '/', out, prof + 1); } }
+  return prof ? out : out.sort((a, b) => a.nome.localeCompare(b.nome));
+}
+function pertence(a, pastaId, prof){
+  prof = prof || 0; if(prof > 6) return false;
+  const it = a.getParents();
+  while(it.hasNext()){ const q = it.next(); if(q.getId() === pastaId || pertence(q, pastaId, prof + 1)) return true; }
+  return false;
+}
+function caminhoPasta(p){
+  const nomes = [p.getName()]; let q = p;
+  for(let i = 0; i < 15; i++){ const it = q.getParents(); if(!it.hasNext()) break; q = it.next(); nomes.unshift(q.getName()); }
+  return nomes.join('\\').replace(/^My Drive/, 'Meu Drive');
+}
+function copiar(id, dest, pref){
+  const a = DriveApp.getFileById(id), c = a.makeCopy(pref + a.getName(), dest);
+  return {id:c.getId(), nome:c.getName(), tam:a.getSize(), pub:false};
+}
+/* arquivos escolhidos (ids) que precisam estar dentro de uma pasta */
+function arquivosDe(ids, dentro, pub){
+  return (Array.isArray(ids) ? ids : []).slice(0, 60).map(x => {
+    const a = DriveApp.getFileById(String(typeof x === 'object' ? x.id : x));
+    if(!pertence(a, dentro.getId())) throw new Error('Arquivo fora da pasta esperada: ' + a.getName());
+    return {id:a.getId(), nome:a.getName(), tam:a.getSize(), pub:!!pub};
+  });
+}
+/* anexos de mensagem: o que o consultor vê fica em 05 Mensagens (ou 01 Consultor); anexo interno pode estar em qualquer pasta do projeto */
+function anexos(p, u, p0){
+  const msgs = subDe(p0, 'mensagens').getId(), cons = subDe(p0, 'consultor').getId();
+  return (Array.isArray(p.arquivos) ? p.arquivos : []).slice(0, 20).map(x => {
+    const id = String(typeof x === 'object' ? x.id : x), pub = !interno(u) || (typeof x === 'object' && !!x.pub);
+    const a = DriveApp.getFileById(id);
+    const ok = pub ? (pertence(a, msgs) || pertence(a, cons)) : pertence(a, p0.getId());
+    if(!ok) throw new Error('Arquivo fora da pasta do projeto: ' + a.getName());
+    return {id:a.getId(), nome:a.getName(), tam:a.getSize(), pub:pub};
+  });
+}
+function alteradosDesde(p0, desde){ return desde ? listarPasta(subDe(p0, 'trabalho')).filter(a => a.mod > desde) : []; }
+
+/* ---- leitura ---- */
+function itemFluxo(l, f, s, u){
+  const sit = (s && s.status) || 'Enviado à engenharia', q = comQuem(sit, f, l), desde = (s && s.em) || f.entrou;
+  return {numero:l.numero, rev:l.rev, cliente:l.cliente, propriedade:l.propriedade, municipio:l.municipio, area:l.area, tipo:l.tipo,
+    consultor:l.consultor, codigo:l.codigo, situacao:sit, desde:desde, dias:ATIVOS.indexOf(sit) >= 0 ? diasUteis(desde) : 0,
+    projetista:f.projetista || '', projetistaNome:f.projetista ? nomeDe(f.projetista) : '', versao:f.versao, entrou:f.entrou,
+    com:rotuloQuem(q), comigo:comigo(q, u), ativo:ATIVOS.indexOf(sit) >= 0};
+}
+function fluxoLista(u){
+  const F = fluxos(), st = situacoes(), L = ultimas(), itens = [];
+  Object.keys(F).forEach(n => { const f = F[n], l = L[n]; if(f.entrou && l && podeVer(u, l)) itens.push(itemFluxo(l, f, st[n], u)); });
+  itens.sort((a, b) => String(b.desde).localeCompare(String(a.desde)));
+  const fora = u.perfil !== 'Admin' ? [] : Object.keys(L).filter(n => !(F[n] && F[n].entrou)).map(n => L[n])
+    .sort((a, b) => String(b.salvo).localeCompare(String(a.salvo))).slice(0, 300)
+    .map(l => ({numero:l.numero, rev:l.rev, cliente:l.cliente, propriedade:l.propriedade, consultor:l.consultor, salvo:l.salvo,
+      situacao:(st[l.numero] && st[l.numero].status) || 'Recebido'}));
+  return {ok:true, eu:{codigo:u.codigo, nome:u.nome, perfil:u.perfil}, itens:itens, fora:fora};
+}
+/* o que esta pessoa pode fazer agora neste protocolo */
+function acoesPara(u, l, f, sit){
+  const A = [], adm = u.perfil === 'Admin', dono = l.codigo === u.codigo, proj = u.perfil === 'Projetista', meu = !!(f && f.projetista && f.projetista === u.codigo);
+  if(!f || !f.entrou){ if(adm) A.push('iniciar'); return A; }
+  const orc = sit === 'Em orçamento' || sit === 'Ajustes solicitados';
+  A.push('mensagem');
+  if(sit === 'Enviado à engenharia' && (adm || (proj && (!f.projetista || meu)))) A.push('assumir');
+  if(orc && proj && !meu) A.push('assumir');                                    // outro projetista pega (férias, troca)
+  if(orc && (adm || meu)){ A.push('enviarValidacao'); A.push('pedirInfo'); }
+  if(sit === 'Pendência com consultor' && (adm || dono)) A.push('responder');
+  if(sit === 'Aguardando validação' && adm){ A.push('aprovar'); A.push('devolver'); }
+  if(sit === 'Liberado ao consultor' && (adm || dono)) A.push('proposta');
+  if((sit === 'Liberado ao consultor' || sit === 'Proposta enviada') && (adm || dono)) A.push('resultado');
+  if(ATIVOS.indexOf(sit) >= 0 && (adm || dono)) A.push('cancelar');
+  if((interno(u) && ATIVOS.indexOf(sit) >= 0) || adm) A.push('trabalho');
+  if(adm && ATIVOS.indexOf(sit) < 0) A.push('reabrir');
+  return A;
+}
+function protoDetalhe(u, numero){
+  const l = ultimas()[numero]; if(!l) throw new Error('Protocolo ' + numero + ' não encontrado');
+  if(!podeVer(u, l)) throw new Error('Este protocolo pertence a outro consultor');
+  const f = fluxos()[numero] || null, s = situacoes()[numero] || null, noFluxo = !!(f && f.entrou);
+  const sit = (s && s.status) || (noFluxo ? 'Enviado à engenharia' : 'Recebido');
+  const ev = noFluxo ? eventos(numero).map(e => ({em:e.em, codigo:e.codigo, nome:e.nome, tipo:e.tipo, texto:e.texto, situacao:e.situacao,
+    arquivos:e.arquivos.filter(a => interno(u) || a.pub), ocultos:interno(u) ? 0 : e.arquivos.filter(a => !a.pub).length, avisados:e.para.map(nomeDe)})) : [];
+  let arq = null;
+  if(noFluxo && f.pasta && interno(u)){
+    try{ const p = DriveApp.getFolderById(f.pasta);
+      arq = {link:p.getUrl(), caminho:caminhoPasta(p), trabalho:listarPasta(subDe(p, 'trabalho')), liberado:listarPasta(subDe(p, 'liberado')), envioEm:f.envioEm || ''};
+    }catch(e){ arq = {erro:'Pasta do projeto não encontrada no Drive'}; }
+  }
+  const item = noFluxo ? itemFluxo(l, f, s, u) : {numero:l.numero, rev:l.rev, cliente:l.cliente, propriedade:l.propriedade, municipio:l.municipio, area:l.area,
+    tipo:l.tipo, consultor:l.consultor, codigo:l.codigo, situacao:sit, desde:s ? s.em : l.salvo, dias:0, com:'', comigo:false, ativo:false};
+  return {ok:true, item:item, noFluxo:noFluxo, eventos:ev, arquivos:arq, acoes:acoesPara(u, l, f, sit), eu:{codigo:u.codigo, nome:u.nome, perfil:u.perfil}};
+}
+
+/* ---- ações ---- */
+function fluxoAcao(u, p){
+  const numero = traduzir(p.numero), tipo = String(p.tipo || ''), texto = String(p.texto || '').trim().slice(0, 3000);
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    const l = ultimas()[numero]; if(!l) throw new Error('Protocolo ' + numero + ' não encontrado');
+    if(!podeVer(u, l)) throw new Error('Este protocolo pertence a outro consultor');
+    let f = fluxos()[numero] || null; const s = situacoes()[numero];
+    const sit = (s && s.status) || (f && f.entrou ? 'Enviado à engenharia' : 'Recebido');
+    if(acoesPara(u, l, f, sit).indexOf(tipo) < 0) throw new Error('Ação não permitida agora (situação: ' + sit + ')');
+    const precisa = () => { if(!texto) throw new Error('Escreva a mensagem (obrigatória nesta etapa)'); };
+    const proj = () => f.projetista ? [f.projetista] : projetistasOuGerente(), adm = () => codigosPerfil('Admin');
+    let ev;
+    switch(tipo){
+      case 'iniciar':
+        f = f || {numero:numero}; f.entrou = agora(); pastaProj(f, l); salvarFluxo(f);
+        ev = evento(l, f, u, 'envio', texto || 'Protocolo colocado no fluxo de projetos', [], proj(), 'Enviado à engenharia'); break;
+      case 'mensagem': {
+        const arq = anexos(p, u, pastaProj(f, l));
+        if(!texto && !arq.length) throw new Error('Escreva a mensagem ou anexe um arquivo');
+        ev = evento(l, f, u, 'msg', texto, arq, participantes(l, f, sit), ''); break; }
+      case 'assumir': {
+        const antes = f.projetista; f.projetista = u.codigo; f.alerta = ''; salvarFluxo(f);
+        ev = evento(l, f, u, 'assumir', texto || (u.nome + ' assumiu o orçamento'), [], [l.codigo, antes], 'Em orçamento'); break; }
+      case 'pedirInfo':
+        precisa(); ev = evento(l, f, u, 'pedido', texto, anexos(p, u, pastaProj(f, l)), [l.codigo], 'Pendência com consultor'); break;
+      case 'responder':
+        precisa(); ev = evento(l, f, u, 'resposta', texto, anexos(p, u, pastaProj(f, l)), proj(), 'Em orçamento'); break;
+      case 'enviarValidacao': {
+        const p0 = pastaProj(f, l), sel = arquivosDe(p.arquivos, subDe(p0, 'trabalho'), false);
+        if(!sel.length) throw new Error('Escolha os arquivos da pasta 02 Trabalho que vão para a validação');
+        f.versao = (f.versao || 0) + 1;
+        const dest = subDe(subDe(p0, 'versoes'), 'V' + f.versao);
+        const cop = sel.map(a => copiar(a.id, dest, numero + ' V' + f.versao + ' - '));   // cópia CONGELADA do que foi enviado
+        f.envioEm = agora(); f.alerta = ''; salvarFluxo(f);
+        ev = evento(l, f, u, 'versao', 'Versão V' + f.versao + ' enviada para validação (' + cop.length + ' arquivo' + (cop.length > 1 ? 's' : '') + ')' + (texto ? '\n' + texto : ''),
+          cop, adm(), 'Aguardando validação'); break; }
+      case 'devolver': case 'aprovar': {
+        if(tipo === 'devolver') precisa();
+        const p0 = pastaProj(f, l), v = f.versao || 1, vp = subDe(subDe(p0, 'versoes'), 'V' + v);
+        const alt = alteradosDesde(p0, f.envioEm);                                  // o que o gerente mexeu na pasta de trabalho
+        const cop = alt.map(a => { const c = copiar(a.id, subDe(vp, 'Alterado na validação'), numero + ' V' + v + ' validação - '); c.alt = true; return c; });
+        let txt, lista;
+        if(tipo === 'aprovar'){
+          const pdfs = arquivosDe(p.arquivos, subDe(p0, 'liberado'), true);
+          if(!pdfs.length) throw new Error('Escolha ao menos um PDF da pasta 04 Liberado para liberar ao consultor');
+          pdfs.forEach(a => { if(!/\.pdf$/i.test(a.nome)) throw new Error('Só PDF pode ser liberado ao consultor: ' + a.nome); });
+          lista = pdfs.concat(cop); txt = 'Orçamento V' + v + ' aprovado e liberado ao consultor' + (texto ? '\n' + texto : '');
+        } else { lista = anexos(p, u, p0).concat(cop); txt = texto; }
+        if(alt.length) txt += '\nAlterado(s) na validação: ' + alt.map(a => a.nome).join(', ');
+        f.alerta = ''; salvarFluxo(f);
+        ev = tipo === 'aprovar' ? evento(l, f, u, 'aprovado', txt, lista, [l.codigo].concat(proj()), 'Liberado ao consultor')
+                                : evento(l, f, u, 'devolvido', txt, lista, proj(), 'Ajustes solicitados');
+        break; }
+      case 'proposta': ev = evento(l, f, u, 'situacao', texto, [], adm().concat(proj(), [l.codigo]), 'Proposta enviada'); break;
+      case 'resultado': {
+        const r = String(p.resultado || ''); if(['Venda fechada','Perdido'].indexOf(r) < 0) throw new Error('Resultado inválido');
+        ev = evento(l, f, u, 'situacao', texto, [], adm().concat(proj(), [l.codigo]), r); break; }
+      case 'cancelar': ev = evento(l, f, u, 'situacao', texto, [], participantes(l, f, sit).concat(adm()), 'Cancelado'); break;
+      case 'reabrir': ev = evento(l, f, u, 'situacao', texto || 'Reaberto pelo gerente', [], proj().concat([l.codigo]), f.projetista ? 'Em orçamento' : 'Enviado à engenharia'); break;
+      case 'trabalho': throw new Error('Use o envio de arquivo');
+      default: throw new Error('Ação inválida');
+    }
+    return {ok:true, evento:ev};
+  } finally { lock.releaseLock(); }
+}
+/* consultor envia o protocolo (PDF + KML + anexos já subidos em 01 Consultor) — 1º envio ou revisão */
+function enviarEng(u, p){
+  const numero = traduzir(p.numero), texto = String(p.texto || '').trim().slice(0, 3000);
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    const l = ultimas()[numero]; if(!l) throw new Error('Protocolo ' + numero + ' não encontrado');
+    if(l.codigo !== u.codigo && u.perfil !== 'Admin') throw new Error('Este protocolo pertence a outro consultor');
+    const f = fluxos()[numero] || {numero:numero};
+    const p0 = pastaProj(f, l), arq = arquivosDe(p.arquivos, subDe(p0, 'consultor'), true);
+    const novo = !f.entrou; if(novo) f.entrou = agora();
+    f.alerta = ''; salvarFluxo(f);
+    const para = f.projetista ? [f.projetista] : projetistasOuGerente();
+    const ev = evento(l, f, u, 'envio', 'Protocolo ' + l.numero + (l.rev ? ' R' + l.rev : '') + ' enviado à engenharia' + (l.rev ? ' (revisão do consultor)' : '') + (texto ? '\n' + texto : ''),
+      arq, para, 'Enviado à engenharia');
+    return {ok:true, evento:ev, novo:novo, pasta:f.link};
+  } finally { lock.releaseLock(); }
+}
+/* um arquivo por chamada (base64). Destinos: consultor (01) · trabalho (02) · interno (03/Anexos internos) · liberado (04) · mensagens (05) */
+function upload(u, p){
+  const numero = traduzir(p.numero), dest = String(p.destino || '');
+  const l = ultimas()[numero]; if(!l) throw new Error('Protocolo ' + numero + ' não encontrado');
+  if(!podeVer(u, l)) throw new Error('Este protocolo pertence a outro consultor');
+  const adm = u.perfil === 'Admin';
+  const pode = {consultor: l.codigo === u.codigo || adm, mensagens: true, trabalho: interno(u), interno: interno(u), liberado: adm}[dest];
+  if(!pode) throw new Error('Você não pode enviar arquivos para esta pasta');
+  const nome = String(p.nome || '').replace(/[\\\/:*?"<>|]+/g, '-').replace(/^\.+/, '').trim().slice(0, 150);
+  if(!nome) throw new Error('Arquivo sem nome');
+  const bytes = Utilities.base64Decode(String(p.b64 || ''));
+  if(!bytes.length) throw new Error('Arquivo vazio: ' + nome);
+  if(bytes.length > MAX_UP) throw new Error('Arquivo grande demais para o app (máx. 25 MB): ' + nome + ' — coloque direto na pasta do Drive');
+  let pasta;
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    let f = fluxos()[numero];
+    if(!f || (!f.entrou && dest !== 'consultor')){ if(dest !== 'consultor') throw new Error('Este protocolo ainda não está no fluxo'); }
+    f = f || {numero:numero};
+    pasta = pastaProj(f, l);
+  } finally { lock.releaseLock(); }
+  const alvo = dest === 'interno' ? subDe(subDe(pasta, 'versoes'), 'Anexos internos') : subDe(pasta, dest);
+  if(dest === 'trabalho' || dest === 'liberado' || dest === 'consultor'){ const it = alvo.getFilesByName(nome); while(it.hasNext()) it.next().setTrashed(true); }   // substitui (o antigo vai p/ a lixeira)
+  const a = alvo.createFile(Utilities.newBlob(bytes, String(p.mime || '') || 'application/octet-stream', nome));
+  return {ok:true, arquivo:{id:a.getId(), nome:a.getName(), tam:bytes.length, url:a.getUrl()}};
+}
+/* download pelo app: interno baixa qualquer arquivo da pasta; consultor/gestor só o que foi liberado/anexado para ele */
+function baixarArq(u, p){
+  const numero = traduzir(p.numero), id = String(p.id || '');
+  const l = ultimas()[numero]; if(!l) throw new Error('Protocolo ' + numero + ' não encontrado');
+  if(!podeVer(u, l)) throw new Error('Este protocolo pertence a outro consultor');
+  const f = fluxos()[numero]; if(!f || !f.pasta) throw new Error('Protocolo sem pasta de projeto');
+  const a = DriveApp.getFileById(id);
+  if(!pertence(a, f.pasta)) throw new Error('Arquivo não pertence a este protocolo');
+  if(!interno(u) && !eventos(numero).some(e => e.arquivos.some(x => x.id === id && x.pub))) throw new Error('Arquivo interno da engenharia');
+  if(a.getSize() > 35 * 1024 * 1024) throw new Error('Arquivo grande demais para baixar pelo app — abra pela pasta do Drive');
+  const b = a.getBlob();
+  return {ok:true, nome:a.getName(), mime:b.getContentType() || 'application/octet-stream', b64:Utilities.base64Encode(b.getBytes())};
+}
+
+/* ---- alerta de etapa parada (gatilho diário, 8h, só dias úteis) ---- */
+function instalarAlertas(){
+  ScriptApp.getProjectTriggers().forEach(t => { if(t.getHandlerFunction() === 'alertasDiarios') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('alertasDiarios').timeBased().everyDays(1).atHour(8).create();
+}
+function alertasDiarios(){
+  _CONS = null; garantirAbas();
+  const w = new Date().getDay(); if(w === 0 || w === 6) return 0;
+  const F = fluxos(), st = situacoes(), L = ultimas(), SIS = {codigo:'', nome:'Alerta automático'}; let n = 0;
+  Object.keys(F).forEach(k => {
+    const f = F[k], s = st[k], l = L[k];
+    if(!f.entrou || !s || !l || ATIVOS.indexOf(s.status) < 0) return;
+    const d = diasUteis(s.em); if(d < 3) return;
+    if(f.alerta && f.alerta > s.em && diasUteis(f.alerta) < 3) return;          // já avisou nesta etapa há menos de 3 dias úteis
+    const q = comQuem(s.status, f, l), quem = rotuloQuem(q);
+    evento(l, f, SIS, 'alerta', 'Parado há ' + d + ' dias úteis em "' + s.status + '"' + (quem ? ' — com ' + quem : ''), [], alvos(q).concat(codigosPerfil('Admin')), '');
+    f.alerta = agora(); salvarFluxo(f); n++;
+  });
+  return n;
+}
+/* ---- pasta Projetos compartilhada (editor) com os Projetistas ativos que têm e-mail ---- */
+function sincronizarProjetistas(){
+  const pasta = subpasta('Projetos'), cs = consultores();
+  const atuais = pasta.getEditors().map(e => String(e.getEmail()).toLowerCase()), add = [], rem = [];
+  cs.forEach(c => {
+    const e = String(c.email || '').toLowerCase(); if(!e || c.perfil === 'Admin') return;
+    const deve = c.ativo && c.perfil === 'Projetista', tem = atuais.indexOf(e) >= 0;
+    if(deve && !tem){ pasta.addEditor(e); add.push(c.nome); }
+    else if(!deve && tem){ try{ pasta.removeEditor(e); rem.push(c.nome); }catch(err){} }
+  });
+  const todos = cs.filter(c => c.ativo && c.perfil === 'Projetista' && c.email).map(c => c.nome);
+  return (todos.join(', ') || 'nenhum (cadastre o e-mail Google do projetista em Usuários)') + (add.length ? ' · adicionado(s): ' + add.join(', ') : '') + (rem.length ? ' · removido(s): ' + rem.join(', ') : '');
+}
+function compartilharSeguro(perfil){
+  if(perfil !== 'Projetista') return '';
+  _CONS = null;
+  try{ return sincronizarProjetistas(); }catch(err){ return 'Falha ao compartilhar a pasta Projetos: ' + String((err && err.message) || err); }
+}
+
 function ultimaRevisao(L, numero){
   return L.filter(l => l.numero === numero).reduce((a,b) => (!a || b.rev > a.rev) ? b : a, null);
 }
