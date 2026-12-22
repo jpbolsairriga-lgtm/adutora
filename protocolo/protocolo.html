@@ -53,6 +53,7 @@ main{flex:1;min-height:0;position:relative}
 .row input:focus,.row select:focus,.row textarea:focus{outline:2px solid #90caf9;border-color:var(--azul2)}
 .row input:disabled,.row select:disabled{background:#f2f4f6;color:#9aa5b1}
 .row.falta label.l{background:#fde2e2}
+.row input.munErr{border-color:#c62828;background:#fff5f5}
 .mini{white-space:nowrap;border:1px solid var(--azul2);background:#e3f2fd;color:var(--azul2);border-radius:6px;padding:6px 9px;font-size:.78rem;font-weight:700;cursor:pointer}
 @media(max-width:600px){.row{grid-template-columns:1fr}.row label.l{padding:6px 10px}}
 /* ---------- Croqui ---------- */
@@ -510,8 +511,10 @@ body[data-v="flx"] #vFlx, body[data-v="prot"] #vProt{display:block}
    v1.25 2026-12-22 FLUXO DE PROJETOS sem e-mail (script v10): Finalizar envia PDF + KML + anexos pelo app; perfil Projetista;
                     caixa "com você" / fila / em andamento; tela do protocolo com linha do tempo (mensagens, versões V1/V2
                     congeladas, devolução com motivo, aprovação liberando só PDFs ao consultor), pasta do projeto no Drive
-                    (02 Trabalho editado direto pelo Drive do PC), alerta de 3 dias úteis parado, notificação abre o protocolo */
-const APP_VERSION = 'v1.25';
+                    (02 Trabalho editado direto pelo Drive do PC), alerta de 3 dias úteis parado, notificação abre o protocolo
+   v1.26 2026-12-22 Estado em lista fechada (SP, MG, …) + Município da lista oficial do IBGE daquele estado (guardada no aparelho);
+                    evita nome errado e pasta duplicada no Drive (Projetos / Estado / Cidade / Código - Cliente) */
+const APP_VERSION = 'v1.26';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -545,7 +548,7 @@ const SECOES = [
     {k:'doc', l:'CNPJ / CPF', mask:'doc'},
     {k:'propriedade', l:'Nome da Propriedade', req:1},
     {k:'telProp', l:'Telefone da Propriedade', type:'tel', mask:'tel'},
-    {k:'municipio', l:'Município-UF', req:1},
+    {k:'municipio', l:'Estado / Município', req:1, mun:1},
     {k:'telContato', l:'Telefone do Contato', type:'tel', mask:'tel'},
     {k:'email', l:'E-mail', type:'email'},
     {k:'tipoOrc', l:'Tipo de Orçamento', opts:'tipoOrc', req:1, def:'Orçamento'},
@@ -652,6 +655,9 @@ function montarForm(){
       let inp;
       if(c.opts){
         inp = `<select id="f_${c.k}"><option value="" disabled>Selecione…</option>${L[c.opts].map(o=>`<option>${esc(o)}</option>`).join('')}<option>${NAO_SE_APLICA}</option></select>`;
+      } else if(c.mun){   // v1.26: estado em lista fechada + município da lista oficial do IBGE
+        inp = `<select id="f_uf" style="max-width:175px;flex:none"><option value="">Estado…</option>${UF_ORDEM.map(u=>`<option value="${u}">${u} — ${UF_NOMES[u]}</option>`).join('')}</select>
+          <input id="f_cidade" list="dl_cidade" autocomplete="off" placeholder="Município"><datalist id="dl_cidade"></datalist>`;
       } else if(c.type==='textarea'){
         inp = `<textarea id="f_${c.k}"></textarea>`;
       } else {
@@ -661,7 +667,7 @@ function montarForm(){
       }
       if(c.extra) inp += `<input id="f_${c.extra.k}" type="number" step="any" min="0" placeholder="${esc(c.extra.ph)}" style="max-width:140px">`;
       if(c.btn==='areaBtn') inp += `<button class="mini" id="areaBtn" type="button" title="Somar a área dos talhões desenhados no croqui">Usar área do croqui</button>`;
-      r.innerHTML = `<label class="l" for="f_${c.k}">${esc(c.l)}${(c.req||c.opts)?'<span class="req">*</span>':''}</label><div class="v">${inp}</div>`;
+      r.innerHTML = `<label class="l" for="${c.mun?'f_uf':'f_'+c.k}">${esc(c.l)}${(c.req||c.opts)?'<span class="req">*</span>':''}</label><div class="v">${inp}</div>`;
       box.appendChild(r);
     });
     F.appendChild(box);
@@ -684,6 +690,57 @@ function montarForm(){
   };
   dependencias();
   aplicarConsultores();
+  ligarMunicipio();
+}
+/* ---------- Estado / Município (v1.26) ----------
+   Grava S.form.uf + S.form.cidade e mantém S.form.municipio = "Cidade - UF" (o que vai p/ planilha, PDF, KML e pastas).
+   Lista oficial do IBGE por estado, guardada no aparelho; sem internet aceita o texto digitado. */
+const UF_NOMES={AC:'Acre', AL:'Alagoas', AP:'Amapá', AM:'Amazonas', BA:'Bahia', CE:'Ceará', DF:'Distrito Federal', ES:'Espírito Santo', GO:'Goiás',
+  MA:'Maranhão', MT:'Mato Grosso', MS:'Mato Grosso do Sul', MG:'Minas Gerais', PA:'Pará', PB:'Paraíba', PR:'Paraná', PE:'Pernambuco', PI:'Piauí',
+  RJ:'Rio de Janeiro', RN:'Rio Grande do Norte', RS:'Rio Grande do Sul', RO:'Rondônia', RR:'Roraima', SC:'Santa Catarina', SP:'São Paulo', SE:'Sergipe', TO:'Tocantins'};
+const UF_ORDEM=['SP','MG', ...Object.keys(UF_NOMES).filter(u=>u!=='SP'&&u!=='MG').sort()];
+const LS_MUN='protocolo_bi_mun_', MUN={};
+function separarMun(t){   // texto antigo "Franca - SP", "franca sp", "Franca/SP" → {uf, cidade}
+  t=String(t||'').replace(/\s+/g,' ').trim();
+  const g=/^(.*?)[\s\-\/,(]+([A-Za-z]{2})\)?\s*$/.exec(t), uf=g && UF_NOMES[g[2].toUpperCase()] ? g[2].toUpperCase() : '';
+  return {uf, cidade:(uf?g[1]:t).replace(/[\s\-\/,]+$/,'').trim()};
+}
+async function listaMun(uf){
+  if(MUN[uf]) return MUN[uf];
+  try{ const c=JSON.parse(localStorage.getItem(LS_MUN+uf)||'null'); if(c && c.length) return MUN[uf]=c; }catch(e){}
+  try{ const r=await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios?orderBy=nome`);
+    const L=(await r.json()).map(m=>m.nome).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+    if(L.length){ MUN[uf]=L; try{ localStorage.setItem(LS_MUN+uf, JSON.stringify(L)); }catch(e){} return L; } }catch(e){}
+  return null;
+}
+const oficialMun = (uf, c) => { const L=MUN[uf]; if(!L) return null; const k=semAcento(c).replace(/\s+/g,' ').trim(); return L.find(n=>semAcento(n)===k)||null; };
+function munOk(){ const uf=S.form.uf, c=S.form.cidade; if(!uf || !c) return false; return !MUN[uf] || !!oficialMun(uf, c); }
+function gravarMun(){
+  const uf=$('f_uf').value, c=$('f_cidade').value.replace(/\s+/g,' ').trim();
+  S.form.uf=uf; S.form.cidade=c; S.form.municipio = uf && c ? c+' - '+uf : '';
+  salvar(); atualizarEnvio();
+}
+function ligarMunicipio(){
+  const su=$('f_uf'), ci=$('f_cidade'); if(!su) return;
+  const comp = S.form.uf && S.form.cidade ? S.form.cidade+' - '+S.form.uf : '';
+  if(S.form.municipio && comp!==S.form.municipio){ const p=separarMun(S.form.municipio); S.form.uf=p.uf; S.form.cidade=p.cidade; }   // sempre segue o que está gravado
+  su.value=S.form.uf||''; ci.value=S.form.cidade||'';
+  const validar=()=>{ const ruim=!!ci.value.trim() && !!MUN[su.value] && !oficialMun(su.value, ci.value);
+    ci.classList.toggle('munErr', ruim); ci.title = ruim ? 'Escolha um município da lista do estado '+su.value : ''; };
+  const carregarLista=async()=>{
+    const uf=su.value; $('dl_cidade').innerHTML=''; ci.disabled=!uf;
+    ci.placeholder = uf ? 'Carregando municípios…' : 'Escolha o estado primeiro';
+    if(!uf) return;
+    const L=await listaMun(uf); if(su.value!==uf) return;
+    $('dl_cidade').innerHTML=(L||[]).map(n=>`<option value="${esc(n)}">`).join('');
+    ci.placeholder = L ? `Digite e escolha (${L.length} municípios em ${uf})` : 'Município (lista do IBGE indisponível — digite)';
+    const o=oficialMun(uf, ci.value); if(o && o!==ci.value){ ci.value=o; gravarMun(); }   // "franca" → "Franca"
+    validar();
+  };
+  su.onchange=()=>{ gravarMun(); carregarLista(); $('row_municipio')?.classList.remove('falta'); };
+  ci.oninput=()=>{ gravarMun(); validar(); $('row_municipio')?.classList.remove('falta'); };
+  ci.onchange=()=>{ const o=oficialMun(su.value, ci.value); if(o && o!==ci.value){ ci.value=o; gravarMun(); } validar(); };
+  carregarLista();
 }
 function dependencias(){
   [...CAMPOS, ...CAMPOS.filter(c=>c.extra).map(c=>c.extra)].forEach(c=>{
@@ -1432,6 +1489,7 @@ function abrirNomenclatura(){
 function faltando(){
   const f = CAMPOS.filter(c=>(c.req||c.opts) && ativo(c) && !String(S.form[c.k]??'').trim());
   if(PLANILHA_URL && consultores.length && S.form.consultor && !codigoConsultor()) f.push({k:'consultor', l:'Consultor(a) de Vendas (escolha na lista da planilha)'});
+  if(String(S.form.municipio||'').trim() && !munOk()) f.push({k:'municipio', l:S.form.uf ? `Município (escolha um município da lista de ${S.form.uf})` : 'Estado do município (escolha o estado na lista)'});
   CAMPOS.filter(c=>c.extra && S.form[c.k]==='Sim' && !S.form[c.extra.k]).forEach(c=>f.push({k:c.k, l:c.l+' (informar a área)'}));
   S.items.forEach(i=>faltaAtrib(i).forEach(a=>f.push({k:'croqui_'+i.id, l:`${TIPOS[i.tipo].nome} no croqui: ${a.l}`})));
   return f;
@@ -1671,7 +1729,8 @@ const numeroCompleto = () => S.proto?.numero ? S.proto.numero + (S.proto.rev ? '
 function hashTxt(t){ let h=2166136261; for(let i=0;i<t.length;i++){ h^=t.charCodeAt(i); h=Math.imul(h,16777619); } return 'h'+(h>>>0).toString(36); }
 /* formato leve (v2): coordenadas arredondadas a 1 cm em pares [lat,lng]; compactado com gzip ao salvar */
 function empacotar(){
-  return {v:2, form:S.form, items:S.items.map(i=>{ const o={...i}; delete o.path; o.p=i.path.map(q=>[+q.lat.toFixed(7), +q.lng.toFixed(7)]); return o; })};
+  const {uf, cidade, ...form} = S.form;   // v1.26: uf/cidade são só da tela (recalculados de "Cidade - UF")
+  return {v:2, form, items:S.items.map(i=>{ const o={...i}; delete o.path; o.p=i.path.map(q=>[+q.lat.toFixed(7), +q.lng.toFixed(7)]); return o; })};
 }
 function desempacotar(d){
   const items=(d.items||[]).map(i=>{ if(!i.p) return i; const o={...i, path:i.p.map(a=>({lat:a[0], lng:a[1]}))}; delete o.p; return o; });
