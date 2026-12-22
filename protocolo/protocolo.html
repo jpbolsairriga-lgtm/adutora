@@ -4,6 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Protocolo de Projetos — Bolsa Irriga</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#003d5c">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Protocolo BI">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--azul:#003d5c;--azul2:#0077b6;--claro:#e0e5ec;--borda:#c9d2dc;--texto:#1a2535;--sub:#607080;--ok:#2e7d32;--erro:#c62828}
@@ -265,6 +272,9 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
 .tdG{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-bottom:6px}.tdG dt{font-size:.72rem;color:var(--sub);font-weight:600}.tdG dd{font-size:.87rem;margin:0}
 .tdB h5{font-size:.74rem;color:var(--azul);margin:16px 0 7px;text-transform:uppercase;letter-spacing:.05em}
 @media(max-width:700px){#vTab{padding:10px 8px 8px;overflow:auto}.tgWrap{flex:none;height:75vh}.tgDica{display:none}.tgFoot .sp{display:none}}
+#hInst{margin-top:14px}.hinst{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #b3d4ea;border-left:5px solid var(--azul2);border-radius:14px;padding:10px 14px;flex-wrap:wrap}
+.hinst .hrT{flex:1;min-width:200px;display:flex;flex-direction:column;gap:2px}.hinst .hrT span{font-size:.83rem;color:var(--sub)}.hinst .x{border:0;background:none;font-size:1.05rem;color:#90a0b0;cursor:pointer;padding:4px}
+@media (display-mode: standalone){header a.voltar{display:none}}
 @media(max-width:600px){.kpis{grid-template-columns:1fr 1fr}.kpi b{font-size:1.35rem}.graf{grid-template-columns:1fr}.vista{padding:14px 10px 24px}}
 </style>
 </head>
@@ -297,6 +307,7 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
     <button class="hcard" data-h="arq"><span class="hic" style="background:#f3e5f5">&#128193;</span><b>Gerenciar Arquivos</b><small>Todos os protocolos e revisões de todos os consultores: abrir, baixar, ver no Drive e marcar a situação (em projeto, proposta, venda…).</small><span class="lock">&#128274; Admin</span></button>
     <button class="hcard" data-h="usu"><span class="hic" style="background:#e0f2f1">&#128100;</span><b>Usuários</b><small>Cadastrar novo usuário, trocar o PIN, mudar o perfil ou desativar quem saiu.</small><span class="lock">&#128274; Gestor ou Admin</span></button>
   </div>
+  <div id="hInst"></div>
   <div id="hUser"></div>
   <p class="hfoot" style="margin-top:10px"><a href="#" id="hPin" style="color:var(--azul2);font-weight:700;text-decoration:none">&#128273; Trocar meu PIN</a> — cada usuário pode trocar o PIN que recebeu por um só seu.</p>
   <p class="hfoot">Acesso de Gestão/Admin: definido pelo perfil de cada um em <b>Usuários</b> (Consultor · Gestor · Admin), com o mesmo PIN do consultor.</p>
@@ -430,8 +441,9 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
                     + mensagem de boas-vindas pronta para copiar ao cadastrar (link do app, código e PIN) (script v7)
    v1.20 2026-12-22 Planilha de projetos (Gestão/Arquivos): grade com filtro e ordenação por coluna, busca geral, chips de
                     situação, agrupamento com subtotais, colunas configuráveis, visões prontas/salvas, "dias parado",
-                    painel de detalhes e CSV — desenha só as linhas visíveis (aguenta milhares de projetos) */
-const APP_VERSION = 'v1.20';
+                    painel de detalhes e CSV — desenha só as linhas visíveis (aguenta milhares de projetos)
+   v1.21 2026-12-22 instalável no PC e no celular (manifest + service worker + ícone); botão "Instalar" na tela inicial */
+const APP_VERSION = 'v1.21';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -2003,6 +2015,7 @@ function renderHome(){
     novoProtocolo(); renderHome(); };
   if($('hCopiar')) $('hCopiar').onclick=async e=>{ try{ await navigator.clipboard.writeText(FINALIZADO.assunto); e.target.textContent='Copiado ✓'; }catch(_){ prompt('Copie o assunto:', FINALIZADO.assunto); } };
   if($('hFinX')) $('hFinX').onclick=()=>{ FINALIZADO=null; try{ sessionStorage.removeItem('protocolo_bi_fin'); }catch(e){} renderHome(); };
+  renderInstalar();
   $('hUser').innerHTML = ADM ? `Conectado na gestão como <b>${esc(ADM.nome)}</b> (${esc(ADM.perfil)}) · <a href="#" id="hSair">sair</a>` : '';
   if(ADM) $('hSair').onclick=e=>{ e.preventDefault(); sairAdm(); };
 }
@@ -2696,6 +2709,24 @@ async function salvarUsuario(btn, erro, dados){
 
 document.querySelectorAll('.hcard').forEach(c=>c.onclick=()=>({novo:hNovo, mod:hModificar, gestao:hGestao, arq:hArquivos, usu:hUsuarios})[c.dataset.h]());
 $('btnHome').onclick=()=>irPara('home');
+
+/* ---------- instalar como aplicativo (v1.21) ---------- */
+let INST=null;
+const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone===true;
+const ehIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+function renderInstalar(){
+  const el=$('hInst'); if(!el) return;
+  let oculto=false; try{ oculto=localStorage.getItem('protocolo_bi_inst_x')==='1'; }catch(e){}
+  if(instalado() || oculto || (!INST && !ehIOS())){ el.innerHTML=''; return; }
+  el.innerHTML=`<div class="hinst"><div class="hrI">&#128242;</div><div class="hrT"><b>Instale o Protocolo neste aparelho</b>
+      <span>${INST?'Abre direto pelo ícone, em janela própria, sem precisar procurar o link.':'No iPhone/iPad: toque em <b>Compartilhar</b> (quadrado com seta, embaixo no Safari) → <b>Adicionar à Tela de Início</b>.'}</span></div>
+    ${INST?'<button class="btn pri" id="hInstB">Instalar</button>':''}<button class="x" id="hInstX" title="Não mostrar mais">&#10005;</button></div>`;
+  if($('hInstB')) $('hInstB').onclick=async()=>{ INST.prompt(); try{ await INST.userChoice; }catch(e){} INST=null; renderInstalar(); };
+  $('hInstX').onclick=()=>{ try{ localStorage.setItem('protocolo_bi_inst_x','1'); }catch(e){} renderInstalar(); };
+}
+addEventListener('beforeinstallprompt', e=>{ e.preventDefault(); INST=e; renderInstalar(); });
+addEventListener('appinstalled', ()=>{ INST=null; renderInstalar(); });
+if('serviceWorker' in navigator && location.protocol.startsWith('http')){ try{ navigator.serviceWorker.register('sw.js').catch(()=>{}); }catch(e){} }
 $('hPin').onclick=e=>{ e.preventDefault(); trocarMeuPin(); };
 
 /* ======================= INÍCIO ======================= */
