@@ -19,6 +19,11 @@
  *    O código é gerado sozinho (próximo número livre, nunca reaproveitado). Nome não muda depois (os protocolos usam o nome).
  *  - (v7) Cada usuário troca o próprio PIN no app ("Trocar meu PIN", na tela inicial). O PIN novo continua visível
  *    na coluna PIN da aba Consultores (para o Admin consultar) e a coluna G "PIN trocado em" mostra quando foi trocado.
+ *  - (v8) AVISOS: quando outra pessoa (Admin) muda a situação para uma das situações de AVISAR_EMAIL ("Proposta enviada"),
+ *    o consultor dono do protocolo recebe um E-MAIL automático (e-mail da aba Consultores, coluna E).
+ *    A aba Andamento ganhou a coluna F "Aviso" (e-mail enviado / sem e-mail cadastrado / falha).
+ *    No app, a tela inicial mostra as novidades (mudanças feitas por outras pessoas nos protocolos do consultor).
+ *    1ª vez: execute a função "testarEmail" no editor para AUTORIZAR o envio de e-mails (manda um teste para você).
  *  - Aba Protocolos ganhou as colunas Modalidade, Cultura e Sistema (preenchidas sozinhas para os já gravados).
  *
  * ARMAZENAMENTO (v2):
@@ -40,13 +45,16 @@ const ABA_P = 'Protocolos', ABA_C = 'Consultores';
 const ABA_A = 'Andamento';
 const CAB_P = ['Número','Revisão','Número completo','Consultor','Código','Cliente','Propriedade','Município','Área (ha)','Tipo','Data do protocolo','Salvo em','Hash','Arquivo (ID)','Arquivo (link)','Modalidade','Cultura','Sistema'];
 const CAB_C = ['Nome','Código','PIN','Ativo','E-mail','Perfil'];
-const CAB_A = ['Número','Situação','Responsável','Atualizado em','Observação'];
+const CAB_A = ['Número','Situação','Responsável','Atualizado em','Observação','Aviso'];
 const PERFIS = ['Consultor','Gestor','Admin'];
 const STATUS = ['Recebido','Em projeto','Projeto concluído','Proposta enviada','Venda fechada','Perdido','Cancelado'];
 const N_COLS = CAB_P.length;   // 18 (A..R)
 const COL_ARQ = 14;            // coluna N
 const N_INDICE = 13;           // colunas A..M = índice
 const MANTER_BACKUPS = 12;
+/* v8: situações que mandam e-mail ao consultor quando OUTRA pessoa marca (acrescente outras se quiser, ex.: 'Projeto concluído') */
+const AVISAR_EMAIL = ['Proposta enviada'];
+const APP_URL = 'https://jpbolsairriga-lgtm.github.io/adutora/protocolo/protocolo.html';
 
 /* planilha usada: a do próprio script (Extensões → Apps Script) ou, se o script foi criado solto,
    uma planilha "Protocolos Bolsa Irriga" criada automaticamente no seu Drive. */
@@ -99,7 +107,8 @@ function garantirAbas(){
   }
   if(p.getRange(1, 16).getDisplayValue() !== CAB_P[15]) completar(p);   // v4: Modalidade/Cultura/Sistema
   let a = ss.getSheetByName(ABA_A);
-  if(!a){ a = ss.insertSheet(ABA_A); a.getRange('A:E').setNumberFormat('@'); a.appendRow(CAB_A); a.setFrozenRows(1); }
+  if(!a){ a = ss.insertSheet(ABA_A); a.getRange('A:F').setNumberFormat('@'); a.appendRow(CAB_A); a.setFrozenRows(1); }
+  else if(a.getRange(1, 6).getDisplayValue() !== 'Aviso') a.getRange(1, 6).setValue('Aviso');   // v8
   renumerar(c, p);                               // códigos em letras → números (BI-NN-…)
 }
 /* v4: coluna Perfil (Consultor / Gestor / Admin) com lista suspensa */
@@ -211,7 +220,7 @@ function rotear(p){
   try{
     garantirAbas();
     switch(p.acao){
-      case 'consultores': return {ok:true, versao:7, status:STATUS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
+      case 'consultores': return {ok:true, versao:8, status:STATUS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
       case 'lista':  autenticar(p); return {ok:true, protocolos: listar(cod(p))};
       case 'abrir':
         if(p.admCodigo){ autenticarPerfil(p, ['Admin']); return abrir(null, traduzir(p.numero), String(p.gz||'') === '1', p.rev); }
@@ -223,6 +232,7 @@ function rotear(p){
       case 'usuarioNovo':   return usuarioNovo(p, autenticarPerfil(p, ['Gestor','Admin']));
       case 'usuarioEditar': return usuarioEditar(p, autenticarPerfil(p, ['Gestor','Admin']));
       case 'painel': return painel(autenticarPerfil(p, ['Gestor','Admin']));
+      case 'avisos': return avisos(autenticar(p), p.desde);
       case 'status':
         if(p.admCodigo) return mudarStatus(p, autenticarPerfil(p, ['Admin']));
         { const c = autenticar(p), u = ultimaRevisao(linhas(), traduzir(p.numero));      // v5: consultor marca a situação dos SEUS protocolos
@@ -321,8 +331,8 @@ function linhas(){
 function andamento(){
   const sh = planilha().getSheetByName(ABA_A); if(!sh) return [];
   const n = sh.getLastRow(); if(n < 2) return [];
-  return sh.getRange(2, 1, n-1, 5).getDisplayValues().filter(r => r[0])
-    .map(r => ({numero:r[0], status:r[1], resp:r[2], em:r[3], obs:r[4]}));
+  return sh.getRange(2, 1, n-1, 6).getDisplayValues().filter(r => r[0])
+    .map(r => ({numero:r[0], status:r[1], resp:r[2], em:r[3], obs:r[4], aviso:r[5]}));
 }
 function situacoes(){ const m = {}; andamento().forEach(a => { m[a.numero] = a; }); return m; }
 function painel(u){
@@ -339,10 +349,55 @@ function mudarStatus(p, u){
   if(STATUS.indexOf(st) < 0) throw new Error('Situação inválida: ' + st);
   if(!ultimaRevisao(linhas(), numero)) throw new Error('Protocolo ' + numero + ' não encontrado');
   const tz = Session.getScriptTimeZone(), em = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm:ss');
-  const it = {numero:numero, status:st, resp:u.nome, em:em, obs:String(p.obs || '').slice(0, 500)};
+  const it = {numero:numero, status:st, resp:u.nome, em:em, obs:String(p.obs || '').slice(0, 500), aviso:''};
   const sh = planilha().getSheetByName(ABA_A);
-  sh.appendRow([it.numero, it.status, it.resp, it.em, it.obs]);
-  return {ok:true, item:it};
+  sh.appendRow([it.numero, it.status, it.resp, it.em, it.obs, '']);
+  const lin = sh.getLastRow(), aviso = avisarConsultor(it, ultimaRevisao(linhas(), numero), u);
+  if(aviso){ it.aviso = aviso.texto; sh.getRange(lin, 6).setValue(aviso.texto); }
+  return {ok:true, item:it, aviso:aviso};
+}
+/* v8: e-mail ao consultor dono do protocolo quando OUTRA pessoa marca uma situação de AVISAR_EMAIL.
+   Nunca impede a gravação da situação: se o e-mail falhar, só registra o motivo na coluna "Aviso". */
+function avisarConsultor(it, l, u){
+  if(!l || AVISAR_EMAIL.indexOf(it.status) < 0 || l.codigo === u.codigo) return null;
+  const c = consultores().find(x => x.codigo === l.codigo);
+  const nome = (c && c.nome) || l.consultor;
+  if(!c || !c.email) return {enviado:false, para:nome, texto:'Sem e-mail cadastrado para ' + nome};
+  const h = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+  const lin = (k, v) => v ? '<tr><td style="padding:4px 12px 4px 0;color:#5a6b7b">' + k + '</td><td style="padding:4px 0"><b>' + h(v) + '</b></td></tr>' : '';
+  const assunto = it.status + ' — ' + l.numero + (l.cliente ? ' · ' + l.cliente : '');
+  const corpo = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1d2b36;max-width:560px">'
+    + '<p>Olá, ' + h(nome.split(' ')[0]) + '!</p>'
+    + '<p>O protocolo <b>' + h(l.numero) + '</b> mudou para <b style="color:#0b6aa2">' + h(it.status) + '</b>.</p>'
+    + '<table style="border-collapse:collapse;font-size:14px">'
+    + lin('Cliente', l.cliente) + lin('Propriedade', l.propriedade) + lin('Município', l.municipio) + lin('Área (ha)', l.area)
+    + lin('Marcado por', it.resp) + lin('Em', it.em.slice(8, 10) + '/' + it.em.slice(5, 7) + '/' + it.em.slice(0, 4) + ' ' + it.em.slice(11, 16)) + lin('Observação', it.obs) + '</table>'
+    + '<p style="margin-top:18px"><a href="' + APP_URL + '" style="background:#0b6aa2;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold">Abrir o Protocolo de Projetos</a></p>'
+    + '<p style="color:#8a99a8;font-size:12px">Aviso automático do Protocolo de Projetos — Bolsa Irriga.</p></div>';
+  try{
+    MailApp.sendEmail({to:c.email, subject:assunto, htmlBody:corpo, name:'Protocolo de Projetos — Bolsa Irriga',
+      body:'O protocolo ' + l.numero + ' mudou para ' + it.status + '. Cliente: ' + (l.cliente || '-') + '. Marcado por ' + it.resp + '. ' + APP_URL});
+    return {enviado:true, para:nome, email:c.email, texto:'E-mail enviado para ' + c.email};
+  }catch(err){
+    return {enviado:false, para:nome, texto:'Falha no e-mail: ' + String((err && err.message) || err).slice(0, 150)};
+  }
+}
+/* v8: novidades do consultor = mudanças de situação feitas por OUTRAS pessoas nos protocolos dele (últimos 60 dias) */
+function avisos(c, desde){
+  const dono = {}, info = {};
+  linhas().forEach(l => { if(!dono[l.numero] || l.rev > dono[l.numero].rev) dono[l.numero] = l; });
+  const lim = Utilities.formatDate(new Date(Date.now() - 60 * 864e5), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+  const corte = String(desde || '') > lim ? String(desde) : lim;
+  const L = andamento().filter(a => dono[a.numero] && dono[a.numero].codigo === c.codigo && a.resp !== c.nome && a.em > corte)
+    .sort((a, b) => b.em.localeCompare(a.em)).slice(0, 50)
+    .map(a => { const l = dono[a.numero]; return {numero:a.numero, status:a.status, resp:a.resp, em:a.em, obs:a.obs, cliente:l.cliente, propriedade:l.propriedade}; });
+  return {ok:true, avisos:L};
+}
+/* v8: execute UMA vez no editor (Executar → testarEmail) para autorizar o envio de e-mails; manda um teste para você mesmo */
+function testarEmail(){
+  const eu = Session.getEffectiveUser().getEmail();
+  MailApp.sendEmail(eu, 'Teste — avisos do Protocolo de Projetos', 'Os avisos por e-mail do Protocolo de Projetos estão funcionando. Cota de e-mails restante hoje: ' + MailApp.getRemainingDailyQuota());
+  Logger.log('E-mail de teste enviado para ' + eu + ' · cota restante hoje: ' + MailApp.getRemainingDailyQuota());
 }
 function ultimaRevisao(L, numero){
   return L.filter(l => l.numero === numero).reduce((a,b) => (!a || b.rev > a.rev) ? b : a, null);

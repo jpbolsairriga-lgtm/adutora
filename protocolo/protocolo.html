@@ -272,6 +272,14 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
 .tdG{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-bottom:6px}.tdG dt{font-size:.72rem;color:var(--sub);font-weight:600}.tdG dd{font-size:.87rem;margin:0}
 .tdB h5{font-size:.74rem;color:var(--azul);margin:16px 0 7px;text-transform:uppercase;letter-spacing:.05em}
 @media(max-width:700px){#vTab{padding:10px 8px 8px;overflow:auto}.tgWrap{flex:none;height:75vh}.tgDica{display:none}.tgFoot .sp{display:none}}
+#hAvisos:empty{display:none}#hAvisos{margin-bottom:14px}
+.havs{background:#fff;border:1px solid #b3d4ea;border-left:5px solid #f9a825;border-radius:14px;padding:12px 14px}
+.havs .hh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.havs .hh b{flex:1;min-width:180px;font-size:.98rem}
+.havs .hh .sino{font-size:1.35rem}.havs .it{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #eef3f7;font-size:.85rem}
+.havs .it:first-of-type{margin-top:8px}.havs .it .nm{font-weight:700;flex:none;white-space:nowrap;overflow:visible;max-width:none;text-overflow:clip}.havs .it .cl{flex:1;min-width:140px;color:var(--sub)}.havs .it small{color:var(--sub)}
+.havs .it .ob{flex-basis:100%;font-size:.8rem;color:#5a6b7b;padding-left:4px}.havs .mais{font-size:.8rem;color:var(--sub);margin-top:6px}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#1d2b36;color:#fff;padding:11px 16px;border-radius:12px;font-size:.88rem;line-height:1.4;max-width:min(520px,calc(100% - 24px));box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:9999;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+#toast.on{opacity:1;transform:translateX(-50%) translateY(0)}#toast.alerta{background:#7a3e00}
 #hInst{margin-top:14px}.hinst{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #b3d4ea;border-left:5px solid var(--azul2);border-radius:14px;padding:10px 14px;flex-wrap:wrap}
 .hinst .hrT{flex:1;min-width:200px;display:flex;flex-direction:column;gap:2px}.hinst .hrT span{font-size:.83rem;color:var(--sub)}.hinst .x{border:0;background:none;font-size:1.05rem;color:#90a0b0;cursor:pointer;padding:4px}
 @media (display-mode: standalone){header a.voltar{display:none}}
@@ -300,6 +308,7 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
 <section class="vista" id="home"><div class="hwrap">
   <div class="hhead"><img src="logo-bolsa.png" alt="Bolsa Irriga"><div><h2>Protocolo de Projetos</h2><p>Envio de projetos do Comercial para a Engenharia · Bolsa Irriga</p></div></div>
   <div id="hRasc"></div>
+  <div id="hAvisos"></div>
   <div class="hgrid">
     <button class="hcard" data-h="novo"><span class="hic">&#10133;</span><b>Novo Projeto</b><small>Começar um protocolo do zero: dados do cliente, croqui no satélite e envio para a engenharia.</small></button>
     <button class="hcard" data-h="mod"><span class="hic" style="background:#fff3e0">&#9998;</span><b>Modificar Existente</b><small>Abrir um protocolo já enviado (seus protocolos na planilha) ou um arquivo .zip/.kml/backup. Alterações saem como nova revisão (R1, R2…).</small></button>
@@ -312,6 +321,7 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
   <p class="hfoot" style="margin-top:10px"><a href="#" id="hPin" style="color:var(--azul2);font-weight:700;text-decoration:none">&#128273; Trocar meu PIN</a> — cada usuário pode trocar o PIN que recebeu por um só seu.</p>
   <p class="hfoot">Acesso de Gestão/Admin: definido pelo perfil de cada um em <b>Usuários</b> (Consultor · Gestor · Admin), com o mesmo PIN do consultor.</p>
 </div></section>
+<div id="toast" role="status" aria-live="polite"></div>
 <section class="vista" id="vGestao"></section>
 <section class="vista" id="vArq"></section>
 <section class="vista" id="vUsu"></section>
@@ -442,8 +452,10 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
    v1.20 2026-12-22 Planilha de projetos (Gestão/Arquivos): grade com filtro e ordenação por coluna, busca geral, chips de
                     situação, agrupamento com subtotais, colunas configuráveis, visões prontas/salvas, "dias parado",
                     painel de detalhes e CSV — desenha só as linhas visíveis (aguenta milhares de projetos)
-   v1.21 2026-12-22 instalável no PC e no celular (manifest + service worker + ícone); botão "Instalar" na tela inicial */
-const APP_VERSION = 'v1.21';
+   v1.21 2026-12-22 instalável no PC e no celular (manifest + service worker + ícone); botão "Instalar" na tela inicial
+   v1.22 2026-12-22 avisos: e-mail automático ao consultor quando o Admin marca "Proposta enviada" (script v8);
+                    tela inicial mostra as novidades dos protocolos do consultor (sininho + número no ícone do app instalado) */
+const APP_VERSION = 'v1.22';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -1651,6 +1663,7 @@ async function carregarConsultores(){
   if(!PLANILHA_URL) return;
   try{ const j=await api({acao:'consultores'}); servidorV=j.versao||1; consultores=j.consultores||[]; localStorage.setItem(LS_CONS, JSON.stringify(consultores)); }catch(e){}
   aplicarConsultores(); atualizarEnvio();
+  if(document.body.dataset.v==='home') renderAvisos();
 }
 function aplicarConsultores(){
   const el=$('f_consultor'); if(!el || !PLANILHA_URL || !consultores.length) return;
@@ -2015,7 +2028,7 @@ function renderHome(){
     novoProtocolo(); renderHome(); };
   if($('hCopiar')) $('hCopiar').onclick=async e=>{ try{ await navigator.clipboard.writeText(FINALIZADO.assunto); e.target.textContent='Copiado ✓'; }catch(_){ prompt('Copie o assunto:', FINALIZADO.assunto); } };
   if($('hFinX')) $('hFinX').onclick=()=>{ FINALIZADO=null; try{ sessionStorage.removeItem('protocolo_bi_fin'); }catch(e){} renderHome(); };
-  renderInstalar();
+  renderInstalar(); renderAvisos();
   $('hUser').innerHTML = ADM ? `Conectado na gestão como <b>${esc(ADM.nome)}</b> (${esc(ADM.perfil)}) · <a href="#" id="hSair">sair</a>` : '';
   if(ADM) $('hSair').onclick=e=>{ e.preventDefault(); sairAdm(); };
 }
@@ -2302,7 +2315,7 @@ async function acaoArq(b){
   if(b.dataset.a==='det'){ A.aberto = A.aberto===n ? null : n; renderArquivos(); return; }
   if(b.dataset.a==='status'){
     const status=$('stSel').value, obs=$('stObs').value.trim(); b.disabled=true; b.textContent='Salvando…';
-    try{ const j=await api({acao:'status', admCodigo:ADM.codigo, admPin:ADM.pin, numero:n, status, obs}, true); PAINEL.andamento.push(j.item); renderArquivos(); }
+    try{ const j=await api({acao:'status', admCodigo:ADM.codigo, admPin:ADM.pin, numero:n, status, obs}, true); PAINEL.andamento.push(j.item); renderArquivos(); avisoStatus(j); }
     catch(e){ alert('Não foi possível salvar a situação: '+e.message); b.disabled=false; b.textContent='Salvar situação'; }
     return;
   }
@@ -2603,7 +2616,7 @@ function tbAbrir(p){
   d.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>acaoArq(b));
   if($('tdSv')) $('tdSv').onclick=async e=>{
     const b=e.target; b.disabled=true; b.textContent='Salvando…';
-    try{ const j=await api({acao:'status', admCodigo:ADM.codigo, admPin:ADM.pin, numero:p.numero, status:$('tdSt').value, obs:$('tdObs').value.trim()}, true); PAINEL.andamento.push(j.item); renderTabela(); }
+    try{ const j=await api({acao:'status', admCodigo:ADM.codigo, admPin:ADM.pin, numero:p.numero, status:$('tdSt').value, obs:$('tdObs').value.trim()}, true); PAINEL.andamento.push(j.item); renderTabela(); avisoStatus(j); }
     catch(err){ alert('Não foi possível salvar a situação: '+err.message); b.disabled=false; b.textContent='Salvar'; }
   };
 }
@@ -2646,7 +2659,7 @@ function renderUsuarios(){
         <p class="uErr" id="uErr"></p></form>
       <p class="dica" style="margin-top:10px">O código (01, 02…) é gerado sozinho e entra no número dos protocolos. <b>Consultor</b>: só os próprios protocolos · <b>Gestor</b>: também a Gestão e o cadastro de consultores · <b>Admin</b>: tudo.${ADM.perfil==='Admin'?'':' Só um Admin cadastra Gestor ou Admin.'}</p></div>
     <div class="gcard"><h3>Usuários cadastrados</h3><div class="tbw"><table class="tb"><thead><tr><th>Código</th><th>Nome</th><th>E-mail</th><th>Perfil</th><th class="n">Protocolos</th><th>Acesso</th><th></th></tr></thead><tbody>
-      ${L.map(c=>{ const ab=U.aberto===c.codigo, pode=ADM.perfil==='Admin'||c.perfil==='Consultor', eu=c.codigo===ADM.codigo; return `<tr class="${ab?'ab':''} ${c.ativo?'':'ina'}"><td><b>${esc(c.codigo)}</b></td><td>${esc(c.nome)}${eu?' <small>(você)</small>':''}</td><td>${esc(c.email||'—')}</td><td>${esc(c.perfil)}</td><td class="n">${qtd[c.codigo]||0}</td><td>${c.ativo?'✓ Ativo':'– Inativo'}</td>
+      ${L.map(c=>{ const ab=U.aberto===c.codigo, pode=ADM.perfil==='Admin'||c.perfil==='Consultor', eu=c.codigo===ADM.codigo; return `<tr class="${ab?'ab':''} ${c.ativo?'':'ina'}"><td><b>${esc(c.codigo)}</b></td><td>${esc(c.nome)}${eu?' <small>(você)</small>':''}</td><td>${c.email?esc(c.email):'<small style="color:#b26a00" title="Sem e-mail: não recebe os avisos (ex.: Proposta enviada)">&#9888; sem e-mail</small>'}</td><td>${esc(c.perfil)}</td><td class="n">${qtd[c.codigo]||0}</td><td>${c.ativo?'✓ Ativo':'– Inativo'}</td>
         <td style="text-align:right">${pode?`<button class="btn sec" data-ue="${esc(c.codigo)}">${ab?'Fechar':'Editar'}</button>`:''}</td></tr>
         ${ab?`<tr class="det"><td colspan="7"><form id="uEd" autocomplete="off"><div class="uForm">
           <label>E-mail<input id="eMail" type="email" value="${esc(c.email||'')}"></label>
@@ -2709,6 +2722,59 @@ async function salvarUsuario(btn, erro, dados){
 
 document.querySelectorAll('.hcard').forEach(c=>c.onclick=()=>({novo:hNovo, mod:hModificar, gestao:hGestao, arq:hArquivos, usu:hUsuarios})[c.dataset.h]());
 $('btnHome').onclick=()=>irPara('home');
+
+/* ---------- avisos (v1.22) ---------- */
+let toastT=null;
+function toast(html, alerta){
+  const t=$('toast'); t.innerHTML=html; t.classList.toggle('alerta', !!alerta); t.classList.add('on');
+  clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('on'), alerta?7000:4500);
+}
+/* depois de o Admin salvar a situação: diz se o consultor foi avisado por e-mail */
+function avisoStatus(j){
+  const a=j && j.aviso; if(!a) return;
+  if(a.enviado) toast(`&#128231; <b>${esc(a.para)}</b> foi avisado(a) por e-mail (${esc(a.email)}).`);
+  else if(/^Sem e-mail/.test(a.texto)) toast(`&#9888;&#65039; <b>${esc(a.para)}</b> não tem e-mail cadastrado — não recebeu o aviso. Cadastre o e-mail em <b>Usuários</b>.`, true);
+  else toast(`&#9888;&#65039; Situação salva, mas o e-mail não saiu: ${esc(a.texto)}`, true);
+}
+const LS_VISTO='protocolo_bi_visto_';
+const agoraTxt = ms => { const d=new Date(ms), z=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; };
+let AVS={t:0, chave:'', itens:[]};
+/* consultores com PIN salvo neste aparelho (normalmente só a pessoa que usa o celular/PC) */
+function codigosComPin(){
+  const r=[]; try{ for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(k && k.indexOf(LS_PIN)===0 && localStorage.getItem(k)) r.push(k.slice(LS_PIN.length)); } }catch(e){}
+  return r.sort().slice(0,3);
+}
+function vistoDe(cod){
+  let v=''; try{ v=localStorage.getItem(LS_VISTO+cod)||''; }catch(e){}
+  if(!v){ v=agoraTxt(Date.now()-14*864e5); try{ localStorage.setItem(LS_VISTO+cod, v); }catch(e){} }   // 1º uso: mostra só as 2 últimas semanas
+  return v;
+}
+async function renderAvisos(forcar){
+  const el=$('hAvisos'); if(!el) return;
+  const cods=PLANILHA_URL && servidorV>=8 ? codigosComPin() : [];
+  if(!cods.length){ el.innerHTML=''; return; }
+  const chave=cods.join(',');
+  if(forcar || chave!==AVS.chave || Date.now()-AVS.t>60000){
+    AVS={t:Date.now(), chave, itens:AVS.chave===chave?AVS.itens:[]};
+    const lotes=await Promise.all(cods.map(async cod=>{
+      try{ const j=await api({acao:'avisos', codigo:cod, pin:localStorage.getItem(LS_PIN+cod)||'', desde:vistoDe(cod)}); return (j.avisos||[]).map(a=>({...a, cod})); }
+      catch(e){ return []; } }));
+    AVS.itens=[].concat(...lotes);
+  }
+  const novos=AVS.itens.filter(a=>a.em>vistoDe(a.cod)).sort((a,b)=>b.em.localeCompare(a.em));
+  try{ if(navigator.setAppBadge){ novos.length ? navigator.setAppBadge(novos.length) : navigator.clearAppBadge(); } }catch(e){}
+  if(!novos.length){ el.innerHTML=''; return; }
+  const nomeDe=cod=>consultores.find(c=>c.codigo===cod)?.nome||cod, varios=cods.length>1;
+  el.innerHTML=`<div class="havs"><div class="hh"><span class="sino">&#128276;</span><b>${novos.length===1?'1 novidade':novos.length+' novidades'} nos seus protocolos</b>
+      <button class="btn sec" id="avVer">Ver meus protocolos</button><button class="btn pri" id="avOk">Marcar como visto</button></div>
+    ${novos.slice(0,6).map(a=>`<div class="it">${stBadge(a.status)}<span class="nm">${esc(a.numero)}</span><span class="cl">${esc(a.cliente||'')}${a.propriedade?' — '+esc(a.propriedade):''}${varios?' · '+esc(nomeDe(a.cod)):''}</span>
+      <small>por ${esc(a.resp)} · ${esc(dataBR(a.em))} ${esc(a.em.slice(11,16))}</small>${a.obs?`<div class="ob">&#8220;${esc(a.obs)}&#8221;</div>`:''}</div>`).join('')}
+    ${novos.length>6?`<div class="mais">+ ${novos.length-6} outra(s)…</div>`:''}</div>`;
+  $('avOk').onclick=()=>{ const m={}; novos.forEach(a=>{ if(!m[a.cod] || a.em>m[a.cod]) m[a.cod]=a.em; });
+    Object.keys(m).forEach(c=>{ try{ localStorage.setItem(LS_VISTO+c, m[c]); }catch(e){} }); renderAvisos(); };
+  $('avVer').onclick=()=>hModificar();
+}
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && document.body.dataset.v==='home') renderAvisos(); });
 
 /* ---------- instalar como aplicativo (v1.21) ---------- */
 let INST=null;
