@@ -280,7 +280,7 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
 .havs .it .ob{flex-basis:100%;font-size:.8rem;color:#5a6b7b;padding-left:4px}.havs .mais{font-size:.8rem;color:var(--sub);margin-top:6px}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#1d2b36;color:#fff;padding:11px 16px;border-radius:12px;font-size:.88rem;line-height:1.4;max-width:min(520px,calc(100% - 24px));box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:9999;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}#toast.alerta{background:#7a3e00}
-#hNotif:empty{display:none}#hNotif{margin-top:14px}.hnotif{font-size:.85rem;color:var(--sub);margin:0}.hnotif a{color:var(--azul2);font-weight:700;text-decoration:none}
+#hNotif:empty{display:none}#hNotif{margin-bottom:14px}.hnotif{font-size:.85rem;color:var(--sub);margin:0}.hnotif a{color:var(--azul2);font-weight:700;text-decoration:none}
 #hInst{margin-top:14px}.hinst{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #b3d4ea;border-left:5px solid var(--azul2);border-radius:14px;padding:10px 14px;flex-wrap:wrap}
 .hinst .hrT{flex:1;min-width:200px;display:flex;flex-direction:column;gap:2px}.hinst .hrT span{font-size:.83rem;color:var(--sub)}.hinst .x{border:0;background:none;font-size:1.05rem;color:#90a0b0;cursor:pointer;padding:4px}
 @media (display-mode: standalone){header a.voltar{display:none}}
@@ -310,6 +310,7 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
   <div class="hhead"><img src="logo-bolsa.png" alt="Bolsa Irriga"><div><h2>Protocolo de Projetos</h2><p>Envio de projetos do Comercial para a Engenharia · Bolsa Irriga</p></div></div>
   <div id="hRasc"></div>
   <div id="hAvisos"></div>
+  <div id="hNotif"></div>
   <div class="hgrid">
     <button class="hcard" data-h="novo"><span class="hic">&#10133;</span><b>Novo Projeto</b><small>Começar um protocolo do zero: dados do cliente, croqui no satélite e envio para a engenharia.</small></button>
     <button class="hcard" data-h="mod"><span class="hic" style="background:#fff3e0">&#9998;</span><b>Modificar Existente</b><small>Abrir um protocolo já enviado (seus protocolos na planilha) ou um arquivo .zip/.kml/backup. Alterações saem como nova revisão (R1, R2…).</small></button>
@@ -318,9 +319,8 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
     <button class="hcard" data-h="usu"><span class="hic" style="background:#e0f2f1">&#128100;</span><b>Usuários</b><small>Cadastrar novo usuário, trocar o PIN, mudar o perfil ou desativar quem saiu.</small><span class="lock">&#128274; Gestor ou Admin</span></button>
   </div>
   <div id="hInst"></div>
-  <div id="hNotif"></div>
   <div id="hUser"></div>
-  <p class="hfoot" style="margin-top:10px"><a href="#" id="hPin" style="color:var(--azul2);font-weight:700;text-decoration:none">&#128273; Trocar meu PIN</a> — cada usuário pode trocar o PIN que recebeu por um só seu.</p>
+  <p class="hfoot" style="margin-top:10px"><a href="#" id="hPin" style="color:var(--azul2);font-weight:700;text-decoration:none">&#128273; Trocar meu PIN</a> — cada usuário pode trocar o PIN que recebeu por um só seu.<span id="hNotifL"></span></p>
   <p class="hfoot">Acesso de Gestão/Admin: definido pelo perfil de cada um em <b>Usuários</b> (Consultor · Gestor · Admin), com o mesmo PIN do consultor.</p>
 </div></section>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -458,8 +458,9 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
    v1.22 2026-12-22 avisos: e-mail automático ao consultor quando o Admin marca "Proposta enviada" (script v8);
                     tela inicial mostra as novidades dos protocolos do consultor (sininho + número no ícone do app instalado)
    v1.23 2026-12-22 sem e-mail: NOTIFICAÇÃO no celular/PC (Web Push, mesmo com o app fechado) quando outra pessoa muda a
-                    situação de um protocolo do consultor; "Ativar notificações" na tela inicial, testar e desativar (script v9) */
-const APP_VERSION = 'v1.23';
+                    situação de um protocolo do consultor; "Ativar notificações" na tela inicial, testar e desativar (script v9)
+   v1.24 2026-12-22 quadro das notificações no topo da tela inicial (no celular ficava escondido no fim) + link fixo no rodapé */
+const APP_VERSION = 'v1.24';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -2807,6 +2808,10 @@ function descreverAparelho(){
 const cardNotif = (tit, txt, botao) => `<div class="hinst"><div class="hrI">&#128276;</div><div class="hrT"><b>${tit}</b><span>${txt}</span></div>${botao||''}<button class="x" id="nX" title="Não mostrar mais">&#10005;</button></div>`;
 async function renderNotif(){
   const el=$('hNotif'); if(!el) return;
+  const lk=$('hNotifL');   // link fixo no rodapé: reabre o quadro mesmo depois do ✕
+  if(lk){ lk.innerHTML = PLANILHA_URL && servidorV>=9 && PUSH_CHAVE ? ' &nbsp;·&nbsp; <a href="#" id="hNotifA" style="color:var(--azul2);font-weight:700;text-decoration:none">&#128276; Notificações deste aparelho</a>' : '';
+    if($('hNotifA')) $('hNotifA').onclick=async e=>{ e.preventDefault(); try{ localStorage.removeItem('protocolo_bi_notif_x'); }catch(_){} await renderNotif();
+      el.scrollIntoView({behavior:'smooth', block:'center'}); if(!el.innerHTML) toast('Este navegador não aceita notificações. No iPhone, instale o app na Tela de Início e abra por lá.', true); }; }
   if(!PLANILHA_URL || servidorV<9 || !PUSH_CHAVE){ el.innerHTML=''; return; }
   let oculto=false; try{ oculto=localStorage.getItem('protocolo_bi_notif_x')==='1'; }catch(e){}
   const fechar=()=>{ if($('nX')) $('nX').onclick=()=>{ try{ localStorage.setItem('protocolo_bi_notif_x','1'); }catch(e){} renderNotif(); }; };
