@@ -646,10 +646,30 @@ function diasUteis(em){
 }
 
 /* ---- pastas no Drive ---- */
+/* v10.1: Projetos / Estado / Cidade / Código do projeto - Cliente  (o resto do jeito do app) */
+const UFS = {AC:'Acre', AL:'Alagoas', AP:'Amapá', AM:'Amazonas', BA:'Bahia', CE:'Ceará', DF:'Distrito Federal', ES:'Espírito Santo', GO:'Goiás',
+  MA:'Maranhão', MT:'Mato Grosso', MS:'Mato Grosso do Sul', MG:'Minas Gerais', PA:'Pará', PB:'Paraíba', PR:'Paraná', PE:'Pernambuco', PI:'Piauí',
+  RJ:'Rio de Janeiro', RN:'Rio Grande do Norte', RS:'Rio Grande do Sul', RO:'Rondônia', RR:'Roraima', SC:'Santa Catarina', SP:'São Paulo', SE:'Sergipe', TO:'Tocantins'};
+const nomePasta = x => String(x || '').replace(/[\\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim();
+/* "Franca - SP", "Franca/SP", "Franca SP", "Franca (SP)", "Franca-SP" → {estado:'São Paulo', cidade:'Franca'} */
+function cidadeUF(m){
+  m = String(m || '').replace(/\s+/g, ' ').trim();
+  const g = /^(.*?)[\s\-\/,(]+([A-Za-z]{2})\)?\s*$/.exec(m), uf = g && UFS[g[2].toUpperCase()] ? g[2].toUpperCase() : '';
+  const cidade = (uf ? g[1] : m).replace(/[\s\-\/,]+$/, '').trim();
+  return {estado: uf ? UFS[uf] : 'Sem estado', cidade: nomePasta(cidade) || 'Sem cidade'};
+}
+/* acha a subpasta ignorando acento/maiúscula (não cria "franca" ao lado de "Franca") */
+function subpastaNome(pai, nome){
+  const k = chaveNome(nome), it = pai.getFolders();
+  while(it.hasNext()){ const q = it.next(); if(chaveNome(q.getName()) === k) return q; }
+  return pai.createFolder(nome);
+}
 function pastaProj(f, l){
   if(f.pasta){ try{ const p = DriveApp.getFolderById(f.pasta); if(p && !p.isTrashed()) return p; }catch(e){} }
-  const nome = (l.numero + ' - ' + [l.cliente, l.propriedade].filter(x => x).join(' - ')).replace(/[\\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
-  const p = subpasta('Projetos').createFolder(nome);
+  const lugar = cidadeUF(l.municipio);
+  const pai = subpastaNome(subpastaNome(subpasta('Projetos'), lugar.estado), lugar.cidade);
+  const nome = nomePasta(l.numero + ' - ' + (l.cliente || 'Sem cliente')).slice(0, 120);
+  const p = pai.createFolder(nome);
   Object.keys(SUBS).forEach(k => p.createFolder(SUBS[k]));
   f.pasta = p.getId(); f.link = p.getUrl(); salvarFluxo(f);
   return p;
