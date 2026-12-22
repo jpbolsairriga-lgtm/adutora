@@ -280,6 +280,7 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
 .havs .it .ob{flex-basis:100%;font-size:.8rem;color:#5a6b7b;padding-left:4px}.havs .mais{font-size:.8rem;color:var(--sub);margin-top:6px}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#1d2b36;color:#fff;padding:11px 16px;border-radius:12px;font-size:.88rem;line-height:1.4;max-width:min(520px,calc(100% - 24px));box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:9999;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}#toast.alerta{background:#7a3e00}
+#hNotif:empty{display:none}#hNotif{margin-top:14px}.hnotif{font-size:.85rem;color:var(--sub);margin:0}.hnotif a{color:var(--azul2);font-weight:700;text-decoration:none}
 #hInst{margin-top:14px}.hinst{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #b3d4ea;border-left:5px solid var(--azul2);border-radius:14px;padding:10px 14px;flex-wrap:wrap}
 .hinst .hrT{flex:1;min-width:200px;display:flex;flex-direction:column;gap:2px}.hinst .hrT span{font-size:.83rem;color:var(--sub)}.hinst .x{border:0;background:none;font-size:1.05rem;color:#90a0b0;cursor:pointer;padding:4px}
 @media (display-mode: standalone){header a.voltar{display:none}}
@@ -317,6 +318,7 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
     <button class="hcard" data-h="usu"><span class="hic" style="background:#e0f2f1">&#128100;</span><b>Usuários</b><small>Cadastrar novo usuário, trocar o PIN, mudar o perfil ou desativar quem saiu.</small><span class="lock">&#128274; Gestor ou Admin</span></button>
   </div>
   <div id="hInst"></div>
+  <div id="hNotif"></div>
   <div id="hUser"></div>
   <p class="hfoot" style="margin-top:10px"><a href="#" id="hPin" style="color:var(--azul2);font-weight:700;text-decoration:none">&#128273; Trocar meu PIN</a> — cada usuário pode trocar o PIN que recebeu por um só seu.</p>
   <p class="hfoot">Acesso de Gestão/Admin: definido pelo perfil de cada um em <b>Usuários</b> (Consultor · Gestor · Admin), com o mesmo PIN do consultor.</p>
@@ -454,8 +456,10 @@ table.tg{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:
                     painel de detalhes e CSV — desenha só as linhas visíveis (aguenta milhares de projetos)
    v1.21 2026-12-22 instalável no PC e no celular (manifest + service worker + ícone); botão "Instalar" na tela inicial
    v1.22 2026-12-22 avisos: e-mail automático ao consultor quando o Admin marca "Proposta enviada" (script v8);
-                    tela inicial mostra as novidades dos protocolos do consultor (sininho + número no ícone do app instalado) */
-const APP_VERSION = 'v1.22';
+                    tela inicial mostra as novidades dos protocolos do consultor (sininho + número no ícone do app instalado)
+   v1.23 2026-12-22 sem e-mail: NOTIFICAÇÃO no celular/PC (Web Push, mesmo com o app fechado) quando outra pessoa muda a
+                    situação de um protocolo do consultor; "Ativar notificações" na tela inicial, testar e desativar (script v9) */
+const APP_VERSION = 'v1.23';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -1661,9 +1665,9 @@ function infoNumero(){
 /* consultores vêm da aba "Consultores" da planilha → o campo vira lista suspensa */
 async function carregarConsultores(){
   if(!PLANILHA_URL) return;
-  try{ const j=await api({acao:'consultores'}); servidorV=j.versao||1; consultores=j.consultores||[]; localStorage.setItem(LS_CONS, JSON.stringify(consultores)); }catch(e){}
+  try{ const j=await api({acao:'consultores'}); servidorV=j.versao||1; PUSH_CHAVE=j.pushChave||''; consultores=j.consultores||[]; localStorage.setItem(LS_CONS, JSON.stringify(consultores)); }catch(e){}
   aplicarConsultores(); atualizarEnvio();
-  if(document.body.dataset.v==='home') renderAvisos();
+  if(document.body.dataset.v==='home'){ renderAvisos(); renderNotif(); }
 }
 function aplicarConsultores(){
   const el=$('f_consultor'); if(!el || !PLANILHA_URL || !consultores.length) return;
@@ -2028,7 +2032,7 @@ function renderHome(){
     novoProtocolo(); renderHome(); };
   if($('hCopiar')) $('hCopiar').onclick=async e=>{ try{ await navigator.clipboard.writeText(FINALIZADO.assunto); e.target.textContent='Copiado ✓'; }catch(_){ prompt('Copie o assunto:', FINALIZADO.assunto); } };
   if($('hFinX')) $('hFinX').onclick=()=>{ FINALIZADO=null; try{ sessionStorage.removeItem('protocolo_bi_fin'); }catch(e){} renderHome(); };
-  renderInstalar(); renderAvisos();
+  renderInstalar(); renderAvisos(); renderNotif();
   $('hUser').innerHTML = ADM ? `Conectado na gestão como <b>${esc(ADM.nome)}</b> (${esc(ADM.perfil)}) · <a href="#" id="hSair">sair</a>` : '';
   if(ADM) $('hSair').onclick=e=>{ e.preventDefault(); sairAdm(); };
 }
@@ -2659,7 +2663,7 @@ function renderUsuarios(){
         <p class="uErr" id="uErr"></p></form>
       <p class="dica" style="margin-top:10px">O código (01, 02…) é gerado sozinho e entra no número dos protocolos. <b>Consultor</b>: só os próprios protocolos · <b>Gestor</b>: também a Gestão e o cadastro de consultores · <b>Admin</b>: tudo.${ADM.perfil==='Admin'?'':' Só um Admin cadastra Gestor ou Admin.'}</p></div>
     <div class="gcard"><h3>Usuários cadastrados</h3><div class="tbw"><table class="tb"><thead><tr><th>Código</th><th>Nome</th><th>E-mail</th><th>Perfil</th><th class="n">Protocolos</th><th>Acesso</th><th></th></tr></thead><tbody>
-      ${L.map(c=>{ const ab=U.aberto===c.codigo, pode=ADM.perfil==='Admin'||c.perfil==='Consultor', eu=c.codigo===ADM.codigo; return `<tr class="${ab?'ab':''} ${c.ativo?'':'ina'}"><td><b>${esc(c.codigo)}</b></td><td>${esc(c.nome)}${eu?' <small>(você)</small>':''}</td><td>${c.email?esc(c.email):'<small style="color:#b26a00" title="Sem e-mail: não recebe os avisos (ex.: Proposta enviada)">&#9888; sem e-mail</small>'}</td><td>${esc(c.perfil)}</td><td class="n">${qtd[c.codigo]||0}</td><td>${c.ativo?'✓ Ativo':'– Inativo'}</td>
+      ${L.map(c=>{ const ab=U.aberto===c.codigo, pode=ADM.perfil==='Admin'||c.perfil==='Consultor', eu=c.codigo===ADM.codigo; return `<tr class="${ab?'ab':''} ${c.ativo?'':'ina'}"><td><b>${esc(c.codigo)}</b></td><td>${esc(c.nome)}${eu?' <small>(você)</small>':''}</td><td>${esc(c.email||'—')}</td><td>${esc(c.perfil)}</td><td class="n">${qtd[c.codigo]||0}</td><td>${c.ativo?'✓ Ativo':'– Inativo'}</td>
         <td style="text-align:right">${pode?`<button class="btn sec" data-ue="${esc(c.codigo)}">${ab?'Fechar':'Editar'}</button>`:''}</td></tr>
         ${ab?`<tr class="det"><td colspan="7"><form id="uEd" autocomplete="off"><div class="uForm">
           <label>E-mail<input id="eMail" type="email" value="${esc(c.email||'')}"></label>
@@ -2704,6 +2708,7 @@ async function trocarMeuPin(){
     try{ ok=await api({acao:'trocarPin', codigo:r.codigo, pin:r.pin, novoPin:r.novo}, true); }
     catch(e){ erro = /PIN inválido/.test(e.message) ? 'PIN atual incorreto.' : e.message; continue; }
     try{ localStorage.setItem(LS_PIN+r.codigo, r.novo); }catch(e){}
+    if(pushContas().includes(r.codigo)) gravarCfgPush(pushContas()).catch(()=>{});   // v1.23: notificações continuam com o PIN novo
     if(ADM?.codigo===r.codigo){ ADM.pin=r.novo; try{ sessionStorage.setItem(LS_ADM, JSON.stringify(ADM)); }catch(e){} }
     alert('PIN trocado com sucesso! A partir de agora use o PIN novo.');
   }
@@ -2729,12 +2734,12 @@ function toast(html, alerta){
   const t=$('toast'); t.innerHTML=html; t.classList.toggle('alerta', !!alerta); t.classList.add('on');
   clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('on'), alerta?7000:4500);
 }
-/* depois de o Admin salvar a situação: diz se o consultor foi avisado por e-mail */
+/* depois de o Admin salvar a situação: diz se o consultor recebeu a notificação */
 function avisoStatus(j){
   const a=j && j.aviso; if(!a) return;
-  if(a.enviado) toast(`&#128231; <b>${esc(a.para)}</b> foi avisado(a) por e-mail (${esc(a.email)}).`);
-  else if(/^Sem e-mail/.test(a.texto)) toast(`&#9888;&#65039; <b>${esc(a.para)}</b> não tem e-mail cadastrado — não recebeu o aviso. Cadastre o e-mail em <b>Usuários</b>.`, true);
-  else toast(`&#9888;&#65039; Situação salva, mas o e-mail não saiu: ${esc(a.texto)}`, true);
+  if(a.push>0) toast(`&#128276; <b>${esc(a.para)}</b> foi notificado(a) (${a.push} aparelho${a.push>1?'s':''}).`);
+  else if(/^Falha/.test(a.texto||'')) toast(`&#9888;&#65039; Situação salva, mas a notificação falhou: ${esc(a.texto)}`, true);
+  else toast(`&#8505;&#65039; <b>${esc(a.para)}</b> ainda não ativou as notificações — vai ver a novidade ao abrir o app.`);
 }
 const LS_VISTO='protocolo_bi_visto_';
 const agoraTxt = ms => { const d=new Date(ms), z=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; };
@@ -2775,6 +2780,91 @@ async function renderAvisos(forcar){
   $('avVer').onclick=()=>hModificar();
 }
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && document.body.dataset.v==='home') renderAvisos(); });
+
+/* ---------- notificações no aparelho (v1.23) ----------
+   O aparelho se inscreve (Web Push) com a chave pública do script; quando outra pessoa muda a situação de um protocolo
+   do consultor, o script manda um "toque" sem conteúdo e o sw.js busca as novidades (ação avisos) e mostra o alerta. */
+let PUSH_CHAVE='';
+const LS_PUSH='protocolo_bi_push', CFG_CACHE='protocolo-bi-cfg';
+const pushOk = () => location.protocol.startsWith('http') && isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const u8DeB64 = s => { s=s.replace(/-/g,'+').replace(/_/g,'/'); const b=atob(s+'='.repeat((4-s.length%4)%4)); return Uint8Array.from(b, c=>c.charCodeAt(0)); };
+function pushContas(){ try{ return JSON.parse(localStorage.getItem(LS_PUSH)||'[]'); }catch(e){ return []; } }
+/* configuração lida pelo sw.js (fica no Cache Storage, que o service worker enxerga) */
+async function gravarCfgPush(contas){
+  const c=await caches.open(CFG_CACHE);
+  if(!contas.length){ await c.delete('./__cfg'); return; }
+  const velho=await c.match('./__cfg').then(r=>r?r.json():null).catch(()=>null), ult={};
+  (velho?.contas||[]).forEach(k=>{ ult[k.codigo]=k.ultimo; });
+  const cfg={url:PLANILHA_URL, contas:contas.map(cod=>({codigo:cod, pin:localStorage.getItem(LS_PIN+cod)||'', ultimo:ult[cod]||agoraTxt(Date.now())}))};
+  await c.put('./__cfg', new Response(JSON.stringify(cfg), {headers:{'content-type':'application/json'}}));
+}
+function descreverAparelho(){
+  const u=navigator.userAgent;
+  const so=/android/i.test(u)?'Android':/iphone/i.test(u)?'iPhone':/ipad/i.test(u)||ehIOS()?'iPad':/windows/i.test(u)?'Windows':/mac os/i.test(u)?'Mac':'Outro';
+  const nav=/edg\//i.test(u)?'Edge':/opr\//i.test(u)?'Opera':/firefox/i.test(u)?'Firefox':/chrome|crios/i.test(u)?'Chrome':/safari/i.test(u)?'Safari':'Navegador';
+  return so+' · '+nav+(instalado()?' (app)':'');
+}
+const cardNotif = (tit, txt, botao) => `<div class="hinst"><div class="hrI">&#128276;</div><div class="hrT"><b>${tit}</b><span>${txt}</span></div>${botao||''}<button class="x" id="nX" title="Não mostrar mais">&#10005;</button></div>`;
+async function renderNotif(){
+  const el=$('hNotif'); if(!el) return;
+  if(!PLANILHA_URL || servidorV<9 || !PUSH_CHAVE){ el.innerHTML=''; return; }
+  let oculto=false; try{ oculto=localStorage.getItem('protocolo_bi_notif_x')==='1'; }catch(e){}
+  const fechar=()=>{ if($('nX')) $('nX').onclick=()=>{ try{ localStorage.setItem('protocolo_bi_notif_x','1'); }catch(e){} renderNotif(); }; };
+  if(!pushOk()){
+    el.innerHTML = ehIOS() && !instalado() && !oculto ? cardNotif('Notificações no iPhone/iPad', 'Para receber os avisos, primeiro instale o app na Tela de Início (Safari → <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>) e abra por lá.') : '';
+    fechar(); return;
+  }
+  const contas=pushContas(); let sub=null;
+  try{ const reg=await navigator.serviceWorker.getRegistration(); sub = reg ? await reg.pushManager.getSubscription() : null; }catch(e){}
+  if(contas.length && sub && Notification.permission==='granted'){
+    gravarCfgPush(contas).catch(()=>{});
+    const nomes=contas.map(cod=>consultores.find(c=>c.codigo===cod)?.nome||cod).join(', ');
+    el.innerHTML=`<p class="hnotif">&#128276; Notificações ativas neste aparelho (${esc(nomes)}) · <a href="#" id="nTeste">testar</a> · <a href="#" id="nDes">desativar</a></p>`;
+    $('nTeste').onclick=async e=>{ e.preventDefault();
+      try{ const cod=contas[0], j=await comPin(cod, pin=>api({acao:'pushTestar', codigo:cod, pin}, true));
+        toast(j.aparelhos ? `&#128276; Teste enviado para ${j.aparelhos} aparelho(s) — deve chegar em alguns segundos.` : 'Nenhum aparelho recebeu o teste. Desative e ative de novo.', !j.aparelhos); }
+      catch(err){ toast('Não foi possível testar: '+esc(err.message), true); } };
+    $('nDes').onclick=async e=>{ e.preventDefault(); await desativarNotif(sub, contas); };
+    return;
+  }
+  if(oculto){ el.innerHTML=''; return; }
+  if(Notification.permission==='denied'){
+    el.innerHTML=cardNotif('Notificações bloqueadas neste navegador', 'Para liberar: no PC, clique no cadeado ao lado do endereço → <b>Notificações</b> → <b>Permitir</b>. No celular: configurações do navegador/app → Notificações.');
+    fechar(); return;
+  }
+  el.innerHTML=cardNotif('Receber notificações neste aparelho', 'Aviso na hora, como um alerta da agenda, quando a situação de um protocolo seu mudar — mesmo com o app fechado.', '<button class="btn pri" id="nAtv">Ativar</button>');
+  $('nAtv').onclick=e=>ativarNotif(e.target); fechar();
+}
+async function ativarNotif(btn){
+  const ativos=consultores; if(!ativos.length){ toast('Lista de usuários não carregada — verifique a internet.', true); return; }
+  const pref=codigosComPin()[0] || ADM?.codigo || codigoConsultor();
+  const cod=await perguntar('Ativar notificações', `<label style="display:block;font-size:.85rem;margin-bottom:4px">Quem usa este aparelho?</label>
+    <select id="nUsr">${ativos.map(c=>`<option value="${esc(c.codigo)}"${c.codigo===pref?' selected':''}>${esc(c.nome)} (${esc(c.codigo)})</option>`).join('')}</select>
+    <p class="dica" style="margin-top:8px">Este aparelho vai receber os avisos dos protocolos dessa pessoa. Em seguida o navegador pergunta se pode mostrar notificações: toque em <b>Permitir</b>.</p>`, ()=>$('nUsr').value);
+  if(!cod) return;
+  btn.disabled=true; btn.textContent='Ativando…';
+  try{
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted'){ toast('As notificações não foram permitidas neste navegador.', true); renderNotif(); return; }
+    const reg=await navigator.serviceWorker.ready, chave=u8DeB64(PUSH_CHAVE);
+    let sub=await reg.pushManager.getSubscription();
+    if(sub && sub.options?.applicationServerKey){ const a=new Uint8Array(sub.options.applicationServerKey); if(a.length!==chave.length || a.some((v,i)=>v!==chave[i])){ await sub.unsubscribe(); sub=null; } }
+    if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:chave});
+    await comPin(cod, pin=>api({acao:'pushInscrever', codigo:cod, pin, endpoint:sub.endpoint, aparelho:descreverAparelho()}, true));
+    const antigas=pushContas().filter(c=>c!==cod);   // aparelho troca de dono: tira o anterior
+    for(const c of antigas){ try{ await api({acao:'pushCancelar', codigo:c, pin:localStorage.getItem(LS_PIN+c)||'', endpoint:sub.endpoint}, true); }catch(e){} }
+    localStorage.setItem(LS_PUSH, JSON.stringify([cod])); await gravarCfgPush([cod]);
+    toast('&#128276; Notificações ativadas neste aparelho. Toque em <b>testar</b> para conferir.');
+  }catch(e){ toast('Não foi possível ativar as notificações: '+esc(e.message), true); }
+  renderNotif();
+}
+async function desativarNotif(sub, contas){
+  for(const c of contas){ try{ await api({acao:'pushCancelar', codigo:c, pin:localStorage.getItem(LS_PIN+c)||'', endpoint:sub.endpoint}, true); }catch(e){} }
+  try{ await sub.unsubscribe(); }catch(e){}
+  try{ localStorage.removeItem(LS_PUSH); }catch(e){} await gravarCfgPush([]).catch(()=>{});
+  toast('Notificações desativadas neste aparelho.'); renderNotif();
+}
+if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e=>{ if(e.data?.tipo==='avisos'){ AVS.t=0; if(document.body.dataset.v==='home') renderAvisos(true); } });
 
 /* ---------- instalar como aplicativo (v1.21) ---------- */
 let INST=null;

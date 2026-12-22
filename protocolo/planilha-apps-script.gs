@@ -19,11 +19,12 @@
  *    O código é gerado sozinho (próximo número livre, nunca reaproveitado). Nome não muda depois (os protocolos usam o nome).
  *  - (v7) Cada usuário troca o próprio PIN no app ("Trocar meu PIN", na tela inicial). O PIN novo continua visível
  *    na coluna PIN da aba Consultores (para o Admin consultar) e a coluna G "PIN trocado em" mostra quando foi trocado.
- *  - (v8) AVISOS: quando outra pessoa (Admin) muda a situação para uma das situações de AVISAR_EMAIL ("Proposta enviada"),
- *    o consultor dono do protocolo recebe um E-MAIL automático (e-mail da aba Consultores, coluna E).
- *    A aba Andamento ganhou a coluna F "Aviso" (e-mail enviado / sem e-mail cadastrado / falha).
- *    No app, a tela inicial mostra as novidades (mudanças feitas por outras pessoas nos protocolos do consultor).
- *    1ª vez: execute a função "testarEmail" no editor para AUTORIZAR o envio de e-mails (manda um teste para você).
+ *  - (v8/v9) NOVIDADES e NOTIFICAÇÕES: quando outra pessoa (Admin) muda a situação de um protocolo, o consultor dono
+ *    vê a novidade na tela inicial do app e recebe uma NOTIFICAÇÃO no celular/PC (como um alerta da agenda), nos
+ *    aparelhos em que ele tocou em "Ativar notificações". Os aparelhos ficam na aba "Notificações" (um por linha).
+ *    A notificação vai sem conteúdo (Web Push/VAPID); o aparelho busca o texto no próprio script (ação "avisos").
+ *    A aba Andamento ganhou a coluna F "Aviso" (quantos aparelhos foram notificados).
+ *    Ao atualizar para a v9: execute "configurar" de novo e AUTORIZE (agora pede "conectar a um serviço externo").
  *  - Aba Protocolos ganhou as colunas Modalidade, Cultura e Sistema (preenchidas sozinhas para os já gravados).
  *
  * ARMAZENAMENTO (v2):
@@ -52,9 +53,10 @@ const N_COLS = CAB_P.length;   // 18 (A..R)
 const COL_ARQ = 14;            // coluna N
 const N_INDICE = 13;           // colunas A..M = índice
 const MANTER_BACKUPS = 12;
-/* v8: situações que mandam e-mail ao consultor quando OUTRA pessoa marca (acrescente outras se quiser, ex.: 'Projeto concluído') */
-const AVISAR_EMAIL = ['Proposta enviada'];
-const APP_URL = 'https://jpbolsairriga-lgtm.github.io/adutora/protocolo/protocolo.html';
+/* v9: notificações no aparelho */
+const ABA_N = 'Notificações';
+const CAB_N = ['Código','Endpoint','Ativado em','Aparelho','Último envio'];
+const PUSH_SUB = 'https://jpbolsairriga-lgtm.github.io/adutora/protocolo/';   // contato exigido pelo Web Push (claim "sub")
 
 /* planilha usada: a do próprio script (Extensões → Apps Script) ou, se o script foi criado solto,
    uma planilha "Protocolos Bolsa Irriga" criada automaticamente no seu Drive. */
@@ -83,6 +85,8 @@ function configurar(){
   subpasta('Dados'); subpasta('Backups');
   instalarBackup();
   backupSemanal();
+  try{ chavePush(); UrlFetchApp.fetch('https://fcm.googleapis.com/', {muteHttpExceptions:true}); Logger.log('Notificações prontas.'); }   // v9: chaves + autorização de "serviço externo"
+  catch(err){ Logger.log('Notificações indisponíveis: ' + err); }
   Logger.log('Planilha pronta: ' + planilha().getUrl());
   Logger.log('Arquivos dos protocolos: ' + subpasta('Dados').getUrl());
   Logger.log('Backups semanais: ' + subpasta('Backups').getUrl());
@@ -109,6 +113,7 @@ function garantirAbas(){
   let a = ss.getSheetByName(ABA_A);
   if(!a){ a = ss.insertSheet(ABA_A); a.getRange('A:F').setNumberFormat('@'); a.appendRow(CAB_A); a.setFrozenRows(1); }
   else if(a.getRange(1, 6).getDisplayValue() !== 'Aviso') a.getRange(1, 6).setValue('Aviso');   // v8
+  if(!ss.getSheetByName(ABA_N)){ const n = ss.insertSheet(ABA_N); n.getRange('A:E').setNumberFormat('@'); n.appendRow(CAB_N); n.setFrozenRows(1); }   // v9
   renumerar(c, p);                               // códigos em letras → números (BI-NN-…)
 }
 /* v4: coluna Perfil (Consultor / Gestor / Admin) com lista suspensa */
@@ -220,7 +225,7 @@ function rotear(p){
   try{
     garantirAbas();
     switch(p.acao){
-      case 'consultores': return {ok:true, versao:8, status:STATUS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
+      case 'consultores': return {ok:true, versao:9, pushChave:chavePushSegura(), status:STATUS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
       case 'lista':  autenticar(p); return {ok:true, protocolos: listar(cod(p))};
       case 'abrir':
         if(p.admCodigo){ autenticarPerfil(p, ['Admin']); return abrir(null, traduzir(p.numero), String(p.gz||'') === '1', p.rev); }
@@ -233,6 +238,9 @@ function rotear(p){
       case 'usuarioEditar': return usuarioEditar(p, autenticarPerfil(p, ['Gestor','Admin']));
       case 'painel': return painel(autenticarPerfil(p, ['Gestor','Admin']));
       case 'avisos': return avisos(autenticar(p), p.desde);
+      case 'pushInscrever': return pushInscrever(p, autenticar(p));
+      case 'pushCancelar':  return pushCancelar(p, autenticar(p));
+      case 'pushTestar':    return pushTestar(autenticar(p));
       case 'status':
         if(p.admCodigo) return mudarStatus(p, autenticarPerfil(p, ['Admin']));
         { const c = autenticar(p), u = ultimaRevisao(linhas(), traduzir(p.numero));      // v5: consultor marca a situação dos SEUS protocolos
@@ -352,53 +360,158 @@ function mudarStatus(p, u){
   const it = {numero:numero, status:st, resp:u.nome, em:em, obs:String(p.obs || '').slice(0, 500), aviso:''};
   const sh = planilha().getSheetByName(ABA_A);
   sh.appendRow([it.numero, it.status, it.resp, it.em, it.obs, '']);
-  const lin = sh.getLastRow(), aviso = avisarConsultor(it, ultimaRevisao(linhas(), numero), u);
-  if(aviso){ it.aviso = aviso.texto; sh.getRange(lin, 6).setValue(aviso.texto); }
-  return {ok:true, item:it, aviso:aviso};
-}
-/* v8: e-mail ao consultor dono do protocolo quando OUTRA pessoa marca uma situação de AVISAR_EMAIL.
-   Nunca impede a gravação da situação: se o e-mail falhar, só registra o motivo na coluna "Aviso". */
-function avisarConsultor(it, l, u){
-  if(!l || AVISAR_EMAIL.indexOf(it.status) < 0 || l.codigo === u.codigo) return null;
-  const c = consultores().find(x => x.codigo === l.codigo);
-  const nome = (c && c.nome) || l.consultor;
-  if(!c || !c.email) return {enviado:false, para:nome, texto:'Sem e-mail cadastrado para ' + nome};
-  const h = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
-  const lin = (k, v) => v ? '<tr><td style="padding:4px 12px 4px 0;color:#5a6b7b">' + k + '</td><td style="padding:4px 0"><b>' + h(v) + '</b></td></tr>' : '';
-  const assunto = it.status + ' — ' + l.numero + (l.cliente ? ' · ' + l.cliente : '');
-  const corpo = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1d2b36;max-width:560px">'
-    + '<p>Olá, ' + h(nome.split(' ')[0]) + '!</p>'
-    + '<p>O protocolo <b>' + h(l.numero) + '</b> mudou para <b style="color:#0b6aa2">' + h(it.status) + '</b>.</p>'
-    + '<table style="border-collapse:collapse;font-size:14px">'
-    + lin('Cliente', l.cliente) + lin('Propriedade', l.propriedade) + lin('Município', l.municipio) + lin('Área (ha)', l.area)
-    + lin('Marcado por', it.resp) + lin('Em', it.em.slice(8, 10) + '/' + it.em.slice(5, 7) + '/' + it.em.slice(0, 4) + ' ' + it.em.slice(11, 16)) + lin('Observação', it.obs) + '</table>'
-    + '<p style="margin-top:18px"><a href="' + APP_URL + '" style="background:#0b6aa2;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold">Abrir o Protocolo de Projetos</a></p>'
-    + '<p style="color:#8a99a8;font-size:12px">Aviso automático do Protocolo de Projetos — Bolsa Irriga.</p></div>';
-  try{
-    MailApp.sendEmail({to:c.email, subject:assunto, htmlBody:corpo, name:'Protocolo de Projetos — Bolsa Irriga',
-      body:'O protocolo ' + l.numero + ' mudou para ' + it.status + '. Cliente: ' + (l.cliente || '-') + '. Marcado por ' + it.resp + '. ' + APP_URL});
-    return {enviado:true, para:nome, email:c.email, texto:'E-mail enviado para ' + c.email};
-  }catch(err){
-    return {enviado:false, para:nome, texto:'Falha no e-mail: ' + String((err && err.message) || err).slice(0, 150)};
+  const lin = sh.getLastRow(), l = ultimaRevisao(linhas(), numero);
+  let aviso = null;
+  if(l && l.codigo !== u.codigo){                // mudança feita por OUTRA pessoa → notifica o dono do protocolo
+    const c = consultores().find(x => x.codigo === l.codigo), nome = (c && c.nome) || l.consultor;
+    SpreadsheetApp.flush();                      // a situação nova já precisa estar gravada quando o aparelho vier buscar
+    let n = 0, erro = '';
+    try{ n = notificar(l.codigo); }catch(err){ erro = String((err && err.message) || err).slice(0, 150); }
+    aviso = {para:nome, push:n, texto: erro ? 'Falha na notificação: ' + erro : n ? 'Notificado em ' + n + ' aparelho(s)' : 'Sem aparelho com notificação ativa'};
+    it.aviso = aviso.texto; sh.getRange(lin, 6).setValue(aviso.texto);
   }
+  return {ok:true, item:it, aviso:aviso};
 }
 /* v8: novidades do consultor = mudanças de situação feitas por OUTRAS pessoas nos protocolos dele (últimos 60 dias) */
 function avisos(c, desde){
-  const dono = {}, info = {};
+  const dono = {};
   linhas().forEach(l => { if(!dono[l.numero] || l.rev > dono[l.numero].rev) dono[l.numero] = l; });
   const lim = Utilities.formatDate(new Date(Date.now() - 60 * 864e5), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
   const corte = String(desde || '') > lim ? String(desde) : lim;
   const L = andamento().filter(a => dono[a.numero] && dono[a.numero].codigo === c.codigo && a.resp !== c.nome && a.em > corte)
     .sort((a, b) => b.em.localeCompare(a.em)).slice(0, 50)
     .map(a => { const l = dono[a.numero]; return {numero:a.numero, status:a.status, resp:a.resp, em:a.em, obs:a.obs, cliente:l.cliente, propriedade:l.propriedade}; });
-  return {ok:true, avisos:L};
+  const cache = CacheService.getScriptCache(), teste = cache.get('pushTeste_' + c.codigo);   // v9: notificação de teste
+  if(teste) cache.remove('pushTeste_' + c.codigo);
+  return {ok:true, avisos:L, teste:!!teste};
 }
-/* v8: execute UMA vez no editor (Executar → testarEmail) para autorizar o envio de e-mails; manda um teste para você mesmo */
-function testarEmail(){
-  const eu = Session.getEffectiveUser().getEmail();
-  MailApp.sendEmail(eu, 'Teste — avisos do Protocolo de Projetos', 'Os avisos por e-mail do Protocolo de Projetos estão funcionando. Cota de e-mails restante hoje: ' + MailApp.getRemainingDailyQuota());
-  Logger.log('E-mail de teste enviado para ' + eu + ' · cota restante hoje: ' + MailApp.getRemainingDailyQuota());
+
+/* ---------- v9: notificações (Web Push com chaves VAPID, assinatura ECDSA P-256 feita aqui mesmo) ---------- */
+function abaNotif(){ garantirAbas(); return planilha().getSheetByName(ABA_N); }
+function pushInscrever(p, c){
+  const ep = String(p.endpoint || '').trim();
+  if(!/^https:\/\/[^\s"'<>]+$/.test(ep) || ep.length > 1500) throw new Error('Endereço de notificação inválido');
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    const sh = abaNotif(), v = sh.getDataRange().getDisplayValues();
+    const em = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+    const ap = String(p.aparelho || '').replace(/^[=+\-@]+/, '').slice(0, 80);
+    const i = v.findIndex((r, k) => k > 0 && r[1] === ep);
+    if(i > 0) sh.getRange(i + 1, 1, 1, 4).setValues([[c.codigo, ep, em, ap]]);   // mesmo aparelho (pode ter trocado de usuário)
+    else{
+      if(v.filter((r, k) => k > 0 && normCod(r[0]) === c.codigo).length >= 10) throw new Error('Limite de 10 aparelhos por usuário — desative algum antes');
+      sh.appendRow([c.codigo, ep, em, ap, '']);
+    }
+    return {ok:true};
+  } finally { lock.releaseLock(); }
 }
+function pushCancelar(p, c){
+  const ep = String(p.endpoint || '').trim();
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    const sh = abaNotif(), v = sh.getDataRange().getDisplayValues();
+    for(let k = v.length - 1; k > 0; k--) if(v[k][1] === ep && normCod(v[k][0]) === c.codigo) sh.deleteRow(k + 1);
+    return {ok:true};
+  } finally { lock.releaseLock(); }
+}
+function pushTestar(c){
+  CacheService.getScriptCache().put('pushTeste_' + c.codigo, '1', 300);
+  const n = notificar(c.codigo);
+  return {ok:true, aparelhos:n};
+}
+/* manda a notificação (sem conteúdo) para todos os aparelhos do usuário; apaga os que não existem mais (404/410) */
+function notificar(codigo){
+  const sh = abaNotif(), v = sh.getDataRange().getDisplayValues();
+  const alvos = []; v.forEach((r, k) => { if(k > 0 && r[1] && normCod(r[0]) === normCod(codigo)) alvos.push({row:k + 1, ep:r[1]}); });
+  if(!alvos.length) return 0;
+  const ch = chavePush(), jwts = {};
+  const reqs = alvos.map(a => {
+    const aud = a.ep.match(/^https:\/\/[^\/]+/)[0];
+    if(!jwts[aud]) jwts[aud] = jwtVapid(aud);
+    return {url:a.ep, method:'post', payload:'', muteHttpExceptions:true,
+      headers:{Authorization:'vapid t=' + jwts[aud] + ', k=' + ch, TTL:'86400', Urgency:'high'}};
+  });
+  const resp = UrlFetchApp.fetchAll(reqs), em = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+  let ok = 0; const apagar = [];
+  resp.forEach((r, i) => {
+    const cod = r.getResponseCode();
+    if(cod >= 200 && cod < 300){ ok++; sh.getRange(alvos[i].row, 5).setValue(em); }
+    else if(cod === 404 || cod === 410) apagar.push(alvos[i].row);          // aparelho desinstalou / desativou
+    else sh.getRange(alvos[i].row, 5).setValue(em + ' · erro ' + cod);
+  });
+  apagar.sort((a, b) => b - a).forEach(r => sh.deleteRow(r));
+  return ok;
+}
+/* nunca derruba a lista de consultores: se algo falhar nas notificações, o app só não mostra o botão de ativar */
+function chavePushSegura(){ try{ return chavePush(); }catch(err){ return ''; } }
+/* chave pública (base64url) — o par é gerado uma vez e guardado nas propriedades do script */
+function chavePush(){
+  const props = PropertiesService.getScriptProperties();
+  let pub = props.getProperty('PUSH_PUB');
+  if(pub && props.getProperty('PUSH_PRIV')) return pub;
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    pub = props.getProperty('PUSH_PUB');
+    if(pub && props.getProperty('PUSH_PRIV')) return pub;
+    let semente = '';
+    for(let i = 0; i < 8; i++) semente += Utilities.getUuid();
+    const d = ecMod(bytesBig(sha256(bytesTxt(semente + Date.now() + Math.random()))), EC.n - BigInt(1)) + BigInt(1);
+    const Q = ecMul(d, [EC.gx, EC.gy]);
+    pub = b64url([4].concat(bigBytes(Q[0]), bigBytes(Q[1])));
+    props.setProperties({PUSH_PRIV: d.toString(16), PUSH_PUB: pub});
+    return pub;
+  } finally { lock.releaseLock(); }
+}
+function jwtVapid(aud){
+  const d = BigInt('0x' + PropertiesService.getScriptProperties().getProperty('PUSH_PRIV'));
+  const ent = b64url(bytesTxt(JSON.stringify({typ:'JWT', alg:'ES256'}))) + '.' +
+              b64url(bytesTxt(JSON.stringify({aud:aud, exp:Math.floor(Date.now() / 1000) + 12 * 3600, sub:PUSH_SUB})));
+  return ent + '.' + b64url(ecdsaAssinar(d, bytesTxt(ent)));
+}
+/* ECDSA P-256 / SHA-256 com k determinístico (RFC 6979) — usa BigInt do motor V8 do Apps Script */
+const EC = {
+  p:  BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),
+  n:  BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
+  gx: BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
+  gy: BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')};
+function ecMod(a, m){ const r = a % m; return r < BigInt(0) ? r + m : r; }
+function ecInv(a, m){ let r0 = ecMod(a, m), r1 = m, s0 = BigInt(1), s1 = BigInt(0);
+  while(r1 !== BigInt(0)){ const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; }
+  return ecMod(s0, m); }
+function ecAdd(P, Q){
+  if(!P) return Q; if(!Q) return P;
+  const p = EC.p; let l;
+  if(P[0] === Q[0]){
+    if(ecMod(P[1] + Q[1], p) === BigInt(0)) return null;
+    l = ecMod((BigInt(3) * P[0] * P[0] - BigInt(3)) * ecInv(BigInt(2) * P[1], p), p);   // a = -3
+  } else l = ecMod((Q[1] - P[1]) * ecInv(Q[0] - P[0], p), p);
+  const x = ecMod(l * l - P[0] - Q[0], p);
+  return [x, ecMod(l * (P[0] - x) - P[1], p)];
+}
+function ecMul(k, P){ let R = null, A = P; while(k > BigInt(0)){ if(k & BigInt(1)) R = ecAdd(R, A); A = ecAdd(A, A); k >>= BigInt(1); } return R; }
+function ecdsaAssinar(d, msg){
+  const n = EC.n, h = sha256(msg), z = ecMod(bytesBig(h), n), x = bigBytes(d), h1 = bigBytes(z);
+  let V = new Array(32).fill(1), K = new Array(32).fill(0);
+  K = hmac(K, V.concat([0], x, h1)); V = hmac(K, V);
+  K = hmac(K, V.concat([1], x, h1)); V = hmac(K, V);
+  for(;;){
+    V = hmac(K, V); const k = bytesBig(V);
+    if(k > BigInt(0) && k < n){
+      const r = ecMod(ecMul(k, [EC.gx, EC.gy])[0], n);
+      const s = ecMod(ecInv(k, n) * (z + r * d), n);
+      if(r !== BigInt(0) && s !== BigInt(0)) return bigBytes(r).concat(bigBytes(s));
+    }
+    K = hmac(K, V.concat([0])); V = hmac(K, V);
+  }
+}
+const sem = a => a.map(b => (b & 255) > 127 ? (b & 255) - 256 : (b & 255));   // Apps Script usa bytes com sinal
+const uns = a => Array.prototype.map.call(a, b => b & 255);
+function sha256(bytes){ return uns(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sem(bytes))); }
+function hmac(key, data){ return uns(Utilities.computeHmacSignature(Utilities.MacAlgorithm.HMAC_SHA_256, sem(data), sem(key))); }
+function bytesTxt(t){ return uns(Utilities.newBlob(t).getBytes()); }
+function bytesBig(b){ let x = BigInt(0); b.forEach(v => { x = (x << BigInt(8)) + BigInt(v & 255); }); return x; }
+function bigBytes(x){ const o = new Array(32); for(let i = 31; i >= 0; i--){ o[i] = Number(x & BigInt(255)); x >>= BigInt(8); } return o; }
+function b64url(b){ return Utilities.base64EncodeWebSafe(sem(b)).replace(/=+$/, ''); }
 function ultimaRevisao(L, numero){
   return L.filter(l => l.numero === numero).reduce((a,b) => (!a || b.rev > a.rev) ? b : a, null);
 }
