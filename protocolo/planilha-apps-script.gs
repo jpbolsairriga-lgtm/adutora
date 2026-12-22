@@ -17,6 +17,8 @@
  *  - (v5) O consultor também pode marcar a situação dos próprios protocolos (em "Modificar Existente"); Admin marca de todos.
  *  - (v6) Usuários cadastrados pelo app (tela "Usuários"): Admin cadastra qualquer perfil; Gestor cadastra só Consultor.
  *    O código é gerado sozinho (próximo número livre, nunca reaproveitado). Nome não muda depois (os protocolos usam o nome).
+ *  - (v7) Cada usuário troca o próprio PIN no app ("Trocar meu PIN", na tela inicial). O PIN novo continua visível
+ *    na coluna PIN da aba Consultores (para o Admin consultar) e a coluna G "PIN trocado em" mostra quando foi trocado.
  *  - Aba Protocolos ganhou as colunas Modalidade, Cultura e Sistema (preenchidas sozinhas para os já gravados).
  *
  * ARMAZENAMENTO (v2):
@@ -209,7 +211,7 @@ function rotear(p){
   try{
     garantirAbas();
     switch(p.acao){
-      case 'consultores': return {ok:true, versao:6, status:STATUS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
+      case 'consultores': return {ok:true, versao:7, status:STATUS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
       case 'lista':  autenticar(p); return {ok:true, protocolos: listar(cod(p))};
       case 'abrir':
         if(p.admCodigo){ autenticarPerfil(p, ['Admin']); return abrir(null, traduzir(p.numero), String(p.gz||'') === '1', p.rev); }
@@ -217,6 +219,7 @@ function rotear(p){
       case 'salvar':
         if(p.admCodigo) autenticarPerfil(p, ['Admin']); else autenticar(p);
         return salvar(p, !!p.admCodigo);
+      case 'trocarPin':     return trocarPin(p, autenticar(p));
       case 'usuarioNovo':   return usuarioNovo(p, autenticarPerfil(p, ['Gestor','Admin']));
       case 'usuarioEditar': return usuarioEditar(p, autenticarPerfil(p, ['Gestor','Admin']));
       case 'painel': return painel(autenticarPerfil(p, ['Gestor','Admin']));
@@ -284,6 +287,21 @@ function usuarioEditar(p, u){                       // perfil, ativo, e-mail e (
     const i = sh.getDataRange().getDisplayValues().findIndex((r, k) => k > 0 && r[0] && normCod(r[1]) === alvo);
     sh.getRange(i + 1, 3, 1, 4).setNumberFormat('@').setValues([[pin, ativo ? 'Sim' : 'Não', email, perfil]]);
     return {ok:true, usuario:{nome:c.nome, codigo:alvo, ativo:ativo, perfil:perfil, email:email}};
+  } finally { lock.releaseLock(); }
+}
+/* v7: o próprio usuário troca o PIN (precisa do PIN atual). Fica gravado na coluna PIN, como antes, + data na coluna G */
+function trocarPin(p, c){
+  const novo = validarPin(p.novoPin);
+  if(novo === c.pin) throw new Error('O PIN novo é igual ao atual');
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    const sh = planilha().getSheetByName(ABA_C);
+    if(sh.getRange(1, 7).getDisplayValue() !== 'PIN trocado em') sh.getRange(1, 7).setValue('PIN trocado em');
+    const i = sh.getDataRange().getDisplayValues().findIndex((r, k) => k > 0 && r[0] && normCod(r[1]) === c.codigo);
+    const em = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+    sh.getRange(i + 1, 3).setNumberFormat('@').setValue(novo);
+    sh.getRange(i + 1, 7).setNumberFormat('@').setValue(em);
+    return {ok:true, codigo:c.codigo, em:em};
   } finally { lock.releaseLock(); }
 }
 function autenticar(p){

@@ -253,6 +253,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:.82rem}
     <button class="hcard" data-h="usu"><span class="hic" style="background:#e0f2f1">&#128100;</span><b>Usuários</b><small>Cadastrar novo usuário, trocar o PIN, mudar o perfil ou desativar quem saiu.</small><span class="lock">&#128274; Gestor ou Admin</span></button>
   </div>
   <div id="hUser"></div>
+  <p class="hfoot" style="margin-top:10px"><a href="#" id="hPin" style="color:var(--azul2);font-weight:700;text-decoration:none">&#128273; Trocar meu PIN</a> — cada usuário pode trocar o PIN que recebeu por um só seu.</p>
   <p class="hfoot">Acesso de Gestão/Admin: definido pelo perfil de cada um em <b>Usuários</b> (Consultor · Gestor · Admin), com o mesmo PIN do consultor.</p>
 </div></section>
 <section class="vista" id="vGestao"></section>
@@ -378,8 +379,10 @@ table.tb{width:100%;border-collapse:collapse;font-size:.82rem}
    v1.16 2026-12-16 antetela (Novo Projeto · Modificar Existente · Gestão · Gerenciar Arquivos); perfis Gestor/Admin;
                     painel de gestão (indicadores, gráficos, relatório PDF, CSV); arquivos de todos os consultores com
                     revisões, download, Drive e situação do protocolo (Recebido → … → Venda fechada/Perdido)
-   v1.18 2026-12-21 tela Usuários: Gestor/Admin cadastra novo usuário (código automático), troca PIN, perfil e ativa/desativa (script v6) */
-const APP_VERSION = 'v1.18';
+   v1.18 2026-12-21 tela Usuários: Gestor/Admin cadastra novo usuário (código automático), troca PIN, perfil e ativa/desativa (script v6)
+   v1.19 2026-12-22 "Trocar meu PIN" na tela inicial (o usuário troca o PIN recebido por um próprio; continua visível na planilha)
+                    + mensagem de boas-vindas pronta para copiar ao cadastrar (link do app, código e PIN) (script v7) */
+const APP_VERSION = 'v1.19';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -2270,7 +2273,7 @@ function renderUsuarios(){
   $('vUsu').innerHTML=`<div class="vwrap" style="max-width:1000px">
     <div class="vtop"><h2>&#128100; Usuários</h2><span class="vsub">${L.filter(c=>c.ativo).length} ativo(s) · ${esc(ADM.nome)} (${esc(ADM.perfil)})</span><span class="sp"></span>
       <button class="btn sec" id="uAtu">&#8635; Atualizar</button><button class="btn sec" id="uSair">Sair</button></div>
-    ${U.novo?`<div class="hok"><div class="hrI">&#9989;</div><div class="hrT"><b>Usuário cadastrado: ${esc(U.novo.nome)} (código ${esc(U.novo.codigo)})</b><span>Já aparece na lista de consultores. Passe o PIN para a pessoa: ele não é mostrado de novo.</span></div><button class="x" id="uFechar" title="Fechar este aviso">&#10005;</button></div>`:''}
+    ${U.novo?`<div class="hok"><div class="hrI">&#9989;</div><div class="hrT"><b>Usuário cadastrado: ${esc(U.novo.nome)} (código ${esc(U.novo.codigo)})</b><span>Já aparece na lista de consultores. Copie a mensagem de boas-vindas (link do app, código e PIN) e envie para a pessoa.</span></div><button class="btn pri" id="uMsg">Copiar mensagem</button><button class="x" id="uFechar" title="Fechar este aviso">&#10005;</button></div>`:''}
     <div class="gcard"><h3>Cadastrar novo usuário</h3>
       <form id="uNovo" autocomplete="off"><div class="uForm">
         <label>Nome completo<input id="uNome" maxlength="60" required></label>
@@ -2291,9 +2294,44 @@ function renderUsuarios(){
           <button class="btn pri" id="eSalvar">Salvar</button></div><p class="uErr" id="eErr"></p></form></td></tr>`:''}`; }).join('')}</tbody></table></div></div></div>`;
   $('uAtu').onclick=e=>atualizarPainel(e.target); $('uSair').onclick=()=>sairAdm();
   if($('uFechar')) $('uFechar').onclick=()=>{ U.novo=null; renderUsuarios(); };
+  if($('uMsg')) $('uMsg').onclick=async e=>{ const m=msgBoasVindas(U.novo);
+    try{ await navigator.clipboard.writeText(m); e.target.textContent='Copiada ✓'; }catch(_){ prompt('Copie a mensagem:', m); } };
   document.querySelectorAll('#vUsu [data-ue]').forEach(b=>b.onclick=()=>{ U.aberto = U.aberto===b.dataset.ue ? null : b.dataset.ue; renderUsuarios(); });
   $('uNovo').onsubmit=e=>{ e.preventDefault(); salvarUsuario($('uCad'), $('uErr'), {acao:'usuarioNovo', nome:$('uNome').value.trim(), email:$('uMail').value.trim(), novoPin:$('uPin').value.trim(), perfil:$('uPerf').value}); };
   if($('uEd')) $('uEd').onsubmit=e=>{ e.preventDefault(); salvarUsuario($('eSalvar'), $('eErr'), {acao:'usuarioEditar', codigo:U.aberto, email:$('eMail').value.trim(), novoPin:$('ePin').value.trim(), perfil:$('ePerf').value, ativo:$('eAtv').value}); };
+}
+function msgBoasVindas(u){
+  const link=location.href.split(/[?#]/)[0];
+  return `Olá, ${u.nome.split(' ')[0]}! Seu acesso ao Protocolo de Projetos da Bolsa Irriga está pronto.\n\n`+
+    `Link: ${link}\nUsuário: ${u.nome} (código ${u.codigo})\nPIN provisório: ${u.pin}\n\n`+
+    `No primeiro acesso, na tela inicial, clique em "Trocar meu PIN" e cadastre um PIN só seu (4 a 6 números).`;
+}
+/* v1.19: qualquer usuário troca o próprio PIN (precisa do PIN atual) */
+async function trocarMeuPin(){
+  if(!PLANILHA_URL){ alert('A planilha online não está configurada neste aparelho.'); return; }
+  if(servidorV<7) await carregarConsultores();
+  if(servidorV<7){ alert('Esta função precisa do script da planilha atualizado (versão 7).'); return; }
+  const ativos=consultores; let erro='', ok=null, r0=null;
+  const pref=ADM?.codigo || codigoConsultor();
+  for(let t=0;t<5 && !ok;t++){
+    const r=await perguntar('Trocar meu PIN', `<label style="display:block;font-size:.85rem;margin-bottom:4px">Usuário</label>
+      <select id="pUsr" style="margin-bottom:10px">${ativos.map(c=>`<option value="${esc(c.codigo)}"${c.codigo===(r0?.codigo||pref)?' selected':''}>${esc(c.nome)} (${esc(c.codigo)})</option>`).join('')}</select>
+      <label style="display:block;font-size:.85rem;margin-bottom:4px">PIN atual (o que você recebeu)</label><input id="mIn" type="password" inputmode="numeric" autocomplete="off" style="margin-bottom:10px">
+      <label style="display:block;font-size:.85rem;margin-bottom:4px">PIN novo (4 a 6 números)</label><input id="pNovo" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" style="margin-bottom:10px">
+      <label style="display:block;font-size:.85rem;margin-bottom:4px">Repita o PIN novo</label><input id="pNovo2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+      ${erro?`<p style="color:#c62828;font-size:.82rem;margin-top:8px">${esc(erro)}</p>`:''}
+      <p class="dica" style="margin-top:8px">Não use datas de aniversário nem sequências como 1234.</p>`,
+      ()=>({codigo:$('pUsr').value, pin:$('mIn').value.trim(), novo:$('pNovo').value.trim(), novo2:$('pNovo2').value.trim()}));
+    if(!r) return;
+    r0=r;
+    if(!/^\d{4,6}$/.test(r.novo)){ erro='O PIN novo precisa ter de 4 a 6 números.'; continue; }
+    if(r.novo!==r.novo2){ erro='Os dois PINs novos não são iguais.'; continue; }
+    try{ ok=await api({acao:'trocarPin', codigo:r.codigo, pin:r.pin, novoPin:r.novo}, true); }
+    catch(e){ erro = /PIN inválido/.test(e.message) ? 'PIN atual incorreto.' : e.message; continue; }
+    try{ localStorage.setItem(LS_PIN+r.codigo, r.novo); }catch(e){}
+    if(ADM?.codigo===r.codigo){ ADM.pin=r.novo; try{ sessionStorage.setItem(LS_ADM, JSON.stringify(ADM)); }catch(e){} }
+    alert('PIN trocado com sucesso! A partir de agora use o PIN novo.');
+  }
 }
 async function salvarUsuario(btn, erro, dados){
   const t=btn.textContent; btn.disabled=true; btn.textContent='Salvando…'; erro.textContent='';
@@ -2302,13 +2340,14 @@ async function salvarUsuario(btn, erro, dados){
     const L=PAINEL.consultores, i=L.findIndex(c=>c.codigo===u.codigo); if(i<0) L.push(u); else L[i]=u;
     if(dados.novoPin){ try{ localStorage.removeItem(LS_PIN+u.codigo); }catch(e){}
       if(u.codigo===ADM.codigo){ ADM.pin=dados.novoPin; try{ sessionStorage.setItem(LS_ADM, JSON.stringify(ADM)); }catch(e){} } }
-    U.novo = dados.acao==='usuarioNovo' ? u : null; U.aberto=null;
+    U.novo = dados.acao==='usuarioNovo' ? {...u, pin:dados.novoPin} : null; U.aberto=null;
     renderUsuarios(); carregarConsultores();
   }catch(e){ erro.textContent=e.message; btn.disabled=false; btn.textContent=t; }
 }
 
 document.querySelectorAll('.hcard').forEach(c=>c.onclick=()=>({novo:hNovo, mod:hModificar, gestao:hGestao, arq:hArquivos, usu:hUsuarios})[c.dataset.h]());
 $('btnHome').onclick=()=>irPara('home');
+$('hPin').onclick=e=>{ e.preventDefault(); trocarMeuPin(); };
 
 /* ======================= INÍCIO ======================= */
 carregar(); montarForm(); montarTools(); renderLista(); atualizarEnvio(); mostrarNumero(); carregarConsultores();
