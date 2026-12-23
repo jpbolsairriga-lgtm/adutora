@@ -539,7 +539,7 @@ body.apresentacao-ativa #statusBarCad{display:none;}
 <div id="titlebar">
   <img src="logo-icone-64.png" alt="Agrolinhas" onerror="this.style.display='none'">
   <div class="tb-id">
-    <h1>Agrolinhas — Sistematização de Plantio <span id="verLabel">v6.12 · Ribbon</span><span id="dotAtualizacao" title="Nova versão disponível — clique pra ver" onclick="_cliqueDotAtualizacao()"></span></h1>
+    <h1>Agrolinhas — Sistematização de Plantio <span id="verLabel">v6.13 · Ribbon</span><span id="dotAtualizacao" title="Nova versão disponível — clique pra ver" onclick="_cliqueDotAtualizacao()"></span></h1>
     <div class="tb-sub">João Paulo de Oliveira · Eng. Agrônomo</div>
   </div>
   <div id="projArqLbl"></div>
@@ -14081,7 +14081,9 @@ function _gerarShapeRCD(pares, pontoEspecialInicial, caudaPadrao) {
 // Boundary: anel FECHADO (primeiro ponto repetido no fim), lng/lat absolutos — mesma convenção do
 // export real (10 pontos = 9 vértices + fechamento).
 function _rcdBoundaryFdShape(polyPts) {
-  const anel = [...polyPts, polyPts[0]].map(p => [p.lng, p.lat]);
+  // v6.13: sempre sentido HORÁRIO, igual ao AgroCAD (conferido no "GS3_2630 (1)" do cliente)
+  const aberto = _garantirSentidoHorario(polyPts.map(p => [p.lng, p.lat]));
+  const anel = [...aberto, aberto[0]];
   return _gerarShapeRCD(anel, false, 0);
 }
 
@@ -14197,7 +14199,12 @@ function _rcdGs3Participantes(ind, { clientErid, farmErid, fields, clientNome, f
     `${ind}</${p}Participant>`,
     `${ind}<${p}Farm lastModified="${agoraLocal}" sourceNode="${_RCD_GS3_NODE}" erid="${farmErid}" name="${_escaparXml(farmNome)}" clientRef="${clientErid}" />`
   ];
-  fields.forEach(f => L.push(`${ind}<${p}Field lastModified="${agoraLocal}" sourceNode="${_RCD_GS3_NODE}" erid="${f.erid}" name="${_escaparXml(f.nome)}" farmRef="${farmErid}" />`));
+  // v6.13: área do talhão (<Area>) como no export do AgroCAD que roda no trator do cliente
+  fields.forEach(f => {
+    const abre = `${ind}<${p}Field lastModified="${agoraLocal}" sourceNode="${_RCD_GS3_NODE}" erid="${f.erid}" name="${_escaparXml(f.nome)}" farmRef="${farmErid}"`;
+    if(f.areaHa > 0) L.push(`${abre}>`, `${ind}  <${p}Area value="${f.areaHa}" sourceUOM="ha" variableRepresentation="vrReportedFieldArea" />`, `${ind}</${p}Field>`);
+    else L.push(`${abre} />`);
+  });
   return L.join('\r\n');
 }
 function _rcdGs3Setup(prefixoRcd, ctx) {
@@ -14301,7 +14308,9 @@ async function _exportarJohnDeereGS3RCD(produtor, fazenda, fontes) {
   let totLinhas = 0, totPontos = 0;
 
   comTalhao.forEach(f => {
-    const field = { erid: _rcdUuid(), nome: f.nome };
+    let areaHa = 0;
+    if(!f.soLinhas) { try { areaHa = turf.area(turf.polygon([[...f.polyPts.map(p => [p.lng, p.lat]), [f.polyPts[0].lng, f.polyPts[0].lat]]])) / 10000; } catch(e) {} }
+    const field = { erid: _rcdUuid(), nome: f.nome, areaHa };
     fields.push(field);
     const boundaryGuid = crypto.randomUUID();
     const boundary = f.soLinhas ? null : { erid: `{${boundaryGuid}}`, mbr: _rcdMbr(f.polyPts) };
