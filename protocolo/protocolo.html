@@ -513,8 +513,11 @@ body[data-v="flx"] #vFlx, body[data-v="prot"] #vProt{display:block}
                     congeladas, devolução com motivo, aprovação liberando só PDFs ao consultor), pasta do projeto no Drive
                     (02 Trabalho editado direto pelo Drive do PC), alerta de 3 dias úteis parado, notificação abre o protocolo
    v1.26 2026-12-22 Estado em lista fechada (SP, MG, …) + Município da lista oficial do IBGE daquele estado (guardada no aparelho);
-                    evita nome errado e pasta duplicada no Drive (Projetos / Estado / Cidade / Código - Cliente) */
-const APP_VERSION = 'v1.26';
+                    evita nome errado e pasta duplicada no Drive (Projetos / Estado / Cidade / Código - Cliente)
+   v1.27 2026-12-26 CONTRATO depois da venda (script v11): consultor anexa o pedido (PDF/foto) → cópia para o gerente e para o
+                    perfil novo "Contratos" (supervisão ADM) → contrato enviado para validação (versões C1, C2… congeladas) →
+                    gerente valida ou devolve → "Contrato assinado"; aba Contratos no fluxo; Gestão conta as vendas em contrato */
+const APP_VERSION = 'v1.27';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -2117,12 +2120,17 @@ const LS_ADM='protocolo_bi_adm';
 let ADM=(()=>{ try{ return JSON.parse(sessionStorage.getItem(LS_ADM)||'null'); }catch(e){ return null; } })();
 let PAINEL=null;
 const STATUS_PAD=['Enviado à engenharia','Em orçamento','Pendência com consultor','Aguardando validação','Ajustes solicitados','Liberado ao consultor',
-  'Proposta enviada','Venda fechada','Perdido','Cancelado','Recebido','Em projeto','Projeto concluído'];
-const ST_FINAL=['Venda fechada','Perdido','Cancelado'];
+  'Proposta enviada','Venda fechada','Pedido para contrato','Contrato em validação','Ajustes no contrato','Contrato validado','Contrato assinado',
+  'Perdido','Cancelado','Recebido','Em projeto','Projeto concluído'];
+const ST_CONTRATO=['Pedido para contrato','Contrato em validação','Ajustes no contrato','Contrato validado'];   // v1.27
+const ST_VENDA=['Venda fechada',...ST_CONTRATO,'Contrato assinado'];        // contam como venda na Gestão
+const ST_FINAL=[...ST_VENDA,'Perdido','Cancelado'];
 const ST_COR={'Recebido':['#e3f2fd','#0d47a1','●'], 'Em projeto':['#fff3e0','#9a4a00','◐'], 'Projeto concluído':['#e8eaf6','#283593','◉'],
   'Proposta enviada':['#f3e5f5','#6a1b9a','➤'], 'Venda fechada':['#e8f5e9','#1b5e20','✓'], 'Perdido':['#ffebee','#b71c1c','✕'], 'Cancelado':['#eceff1','#455a64','–'],
   'Enviado à engenharia':['#e3f2fd','#0d47a1','●'], 'Em orçamento':['#fff3e0','#9a4a00','◐'], 'Pendência com consultor':['#fce4ec','#ad1457','?'],
   'Aguardando validação':['#ede7f6','#4527a0','⧗'], 'Ajustes solicitados':['#fff8e1','#7a5c00','↩'], 'Liberado ao consultor':['#e0f2f1','#00695c','✓'],
+  'Pedido para contrato':['#e1f5fe','#01579b','✎'], 'Contrato em validação':['#ede7f6','#4527a0','⧗'], 'Ajustes no contrato':['#fff8e1','#7a5c00','↩'],
+  'Contrato validado':['#e0f2f1','#00695c','✓'], 'Contrato assinado':['#e8f5e9','#1b5e20','★'],
   'Mensagem':['#eef2f6','#37474f','✉'], 'Resposta do consultor':['#e3f2fd','#0d47a1','↩'], 'Atrasado':['#ffebee','#b71c1c','⚠'], 'Situação':['#eef2f6','#37474f','●']};
 const stBadge = s => { const c=ST_COR[s]||ST_COR.Recebido; return `<span class="st" style="background:${c[0]};color:${c[1]}">${c[2]} ${esc(s)}</span>`; };
 const temRascunho = () => !!(S.items.length || S.form.nome || (S.ref||[]).length);
@@ -2258,7 +2266,7 @@ function filtrarGestao(P, per){
   return P.filter(p=>noPeriodo(p.criado, per) && (!G.cons || p.codigo===G.cons) && (!G.tipo || p.tipo===G.tipo));
 }
 function indicadores(L, per){
-  const fech=L.filter(p=>p.status==='Venda fechada').length, perd=L.filter(p=>p.status==='Perdido').length;
+  const fech=L.filter(p=>ST_VENDA.includes(p.status)).length, perd=L.filter(p=>p.status==='Perdido').length;
   const tempos=L.map(p=>{ const h=p.hist.find(a=>a.status==='Projeto concluído'); if(!h||!p.criado) return null;
     return (new Date(h.em.replace(' ','T'))-new Date(p.criado.replace(' ','T')))/864e5; }).filter(x=>x!=null && x>=0);
   const revs=PAINEL.linhas.filter(l=>l.rev>0 && noPeriodo(l.salvo, per) && (!G.cons||l.codigo===G.cons) && (!G.tipo||l.tipo===G.tipo)).length;
@@ -2301,7 +2309,7 @@ function renderGestao(){
     dif = `<small>${d>0?'▲ +'+d:d<0?'▼ '+d:'= 0'} vs período anterior (${La.length})</small>`; }
   const tipos=[...new Set(P.map(p=>p.tipo).filter(Boolean))];
   const porCons=Object.values(L.reduce((m,p)=>{ const o=m[p.codigo]||(m[p.codigo]={nome:p.consultor||p.codigo, n:0, area:0, revs:0, and:0, fech:0, perd:0}); o.n++; o.area+=p.areaN;
-    o.revs+=p.revs.filter(r=>r.rev>0 && noPeriodo(r.salvo, per)).length; if(!ST_FINAL.includes(p.status)) o.and++; if(p.status==='Venda fechada') o.fech++; if(p.status==='Perdido') o.perd++; return m; },{})).sort((a,b)=>b.n-a.n);
+    o.revs+=p.revs.filter(r=>r.rev>0 && noPeriodo(r.salvo, per)).length; if(!ST_FINAL.includes(p.status)) o.and++; if(ST_VENDA.includes(p.status)) o.fech++; if(p.status==='Perdido') o.perd++; return m; },{})).sort((a,b)=>b.n-a.n);
   const stC=contar(L,'status'), mun=Object.entries(contar(L,'municipio')).sort((a,b)=>b[1]-a[1]).slice(0,8);
   const mini=(ch)=>barrasHTML(Object.entries(contar(L,ch)).sort((a,b)=>b[1]-a[1]).slice(0,6), v=>String(v));
   $('vGestao').innerHTML=`<div class="vwrap">
@@ -2505,7 +2513,8 @@ const TB_VISOES=[
   {n:'Em andamento', s:()=>({f:{status:{vals:naoFinais()}}})},
   {n:'Parados há mais de 15 dias', s:()=>({f:{status:{vals:naoFinais()}, dias:{min:15}}, sort:[{k:'dias',d:-1}]})},
   {n:'Propostas enviadas (aguardando cliente)', s:()=>({f:{status:{vals:['Proposta enviada']}}, sort:[{k:'dias',d:-1}]})},
-  {n:'Vendas fechadas', s:()=>({f:{status:{vals:['Venda fechada']}}, sort:[{k:'sitEm',d:-1}]})},
+  {n:'Vendas fechadas', s:()=>({f:{status:{vals:ST_VENDA}}, sort:[{k:'sitEm',d:-1}]})},
+  {n:'Contratos em andamento', s:()=>({f:{status:{vals:['Venda fechada',...ST_CONTRATO]}}, sort:[{k:'dias',d:-1}]})},
   {n:'Enviados este mês', s:()=>({per:'mes'})},
   {n:'Por consultor', s:()=>({grupo:'consultor'})},
   {n:'Funil por situação', s:()=>({grupo:'status'})},
@@ -2610,7 +2619,7 @@ function tbLinhas(){
   b.innerHTML=h+esp((n-fim)*TB_RH);
 }
 function tbRodape(){
-  const a=TBV.reduce((s,p)=>s+p.areaN,0), and=TBV.filter(p=>!ST_FINAL.includes(p.status)).length, f=TBV.filter(p=>p.status==='Venda fechada').length, par=TBV.filter(p=>p.dias>15).length;
+  const a=TBV.reduce((s,p)=>s+p.areaN,0), and=TBV.filter(p=>!ST_FINAL.includes(p.status)).length, f=TBV.filter(p=>ST_VENDA.includes(p.status)).length, par=TBV.filter(p=>p.dias>15).length;
   const ord=TB.sort.map(s=>`${tbCol(s.k)?.l||s.k} ${s.d>0?'▲':'▼'}`).join(', ');
   $('tFoot').innerHTML=`<span><b>${TBV.length}</b>${TBV.length!==TBD.length?` de ${TBD.length}`:''} projeto(s)</span><span>Área: <b>${fmtHa(a)} ha</b>${TBV.length?` (média ${fmtHa(a/TBV.length)} ha)`:''}</span>
     <span>Em andamento: <b>${and}</b></span><span>Parados +15 dias: <b>${par}</b></span><span>Vendas fechadas: <b>${f}</b></span><span class="sp"></span><span>Ordem: ${esc(ord||'—')}</span>`;
@@ -2772,7 +2781,7 @@ addEventListener('resize', ()=>{ if(document.body.dataset.v==='tab') tbLinhas();
 /* ======================= USUÁRIOS (Gestor/Admin) — v1.18 =======================
    As permissões são conferidas no script da planilha; aqui só se esconde o que o perfil não pode fazer. */
 const U={aberto:null, novo:null};
-const perfisPermitidos = () => ADM.perfil==='Admin' ? ['Consultor','Projetista','Gestor','Admin'] : ['Consultor'];
+const perfisPermitidos = () => ADM.perfil==='Admin' ? ['Consultor','Projetista','Contratos','Gestor','Admin'] : ['Consultor'];
 const opPerfis = sel => perfisPermitidos().map(x=>`<option${x===sel?' selected':''}>${x}</option>`).join('');
 function renderUsuarios(){
   if(!PAINEL) return;
@@ -2785,7 +2794,7 @@ function renderUsuarios(){
     <div class="gcard"><h3>Cadastrar novo usuário</h3>
       <form id="uNovo" autocomplete="off"><div class="uForm">
         <label>Nome completo<input id="uNome" maxlength="60" required></label>
-        <label>E-mail (opcional · Projetista: conta Google)<input id="uMail" type="email"></label>
+        <label>E-mail (opcional · Projetista: conta Google · Contratos = supervisão ADM)<input id="uMail" type="email"></label>
         <label>PIN (4 a 6 números)<input id="uPin" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" title="De 4 a 6 números" required></label>
         <label>Perfil<select id="uPerf">${opPerfis('Consultor')}</select></label>
         <button class="btn pri" id="uCad">Cadastrar</button></div>
@@ -3015,13 +3024,17 @@ let PEND_ABRIR=null;
 const ACAO_ROT={iniciar:['&#128229; Colocar no fluxo','pri'], assumir:['&#128229; Assumir o orçamento','pri'], enviarValidacao:['&#128228; Enviar para validação','pri'],
   pedirInfo:['&#10067; Pedir informação ao consultor','sec'], responder:['&#8617; Responder ao projetista','pri'], aprovar:['&#9989; Aprovar e liberar ao consultor','pri'],
   devolver:['&#8617; Devolver com ajustes','sec'], proposta:['&#10148; Marcar proposta enviada','pri'], resultado:['&#127937; Venda fechada / Perdido','sec'],
-  reabrir:['&#8635; Reabrir','sec'], cancelar:['Cancelar protocolo','sec']};
+  reabrir:['&#8635; Reabrir','sec'], cancelar:['Cancelar protocolo','sec'],
+  enviarPedido:['&#128206; Anexar pedido e enviar para contrato','pri'], enviarContrato:['&#128196; Enviar contrato para validação','pri'],
+  aprovarContrato:['&#9989; Validar contrato','pri'], devolverContrato:['&#8617; Devolver contrato com ajustes','sec'], concluirContrato:['&#9997; Contrato assinado','pri']};
 const EV_ROT={envio:'enviou o protocolo', assumir:'assumiu o orçamento', pedido:'pediu informação ao consultor', resposta:'respondeu',
-  versao:'enviou para validação', devolvido:'devolveu com ajustes', aprovado:'aprovou e liberou ao consultor', situacao:'mudou a situação', msg:'', alerta:''};
+  versao:'enviou para validação', devolvido:'devolveu com ajustes', aprovado:'aprovou e liberou ao consultor', situacao:'mudou a situação', msg:'', alerta:'',
+  pedidoVenda:'anexou o pedido de venda', contrato:'enviou o contrato para validação', contratoDevolvido:'devolveu o contrato com ajustes', contratoOk:'validou o contrato', assinado:'concluiu o contrato'};
 const fmtTam = b => b>=1048576 ? (b/1048576).toFixed(1).replace('.',',')+' MB' : b>=1024 ? Math.round(b/1024)+' KB' : (b||0)+' B';
 const quando = s => s ? dataBR(s)+' '+s.slice(11,16) : '';
 const iniciais = s => String(s||'?').split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase();
 const ehInterno = eu => eu && (eu.perfil==='Admin' || eu.perfil==='Projetista');
+const ehCtr = eu => eu && eu.perfil==='Contratos';                       // v1.27: supervisão ADM (contratos)
 const iconeArq = n => /\.pdf$/i.test(n)?'&#128196;':/\.(xlsx?|xlsm|csv)$/i.test(n)?'&#128202;':/\.(dwg|dxf)$/i.test(n)?'&#128208;':/\.(kml|kmz)$/i.test(n)?'&#128506;':/\.(jpe?g|png|gif|webp|heic)$/i.test(n)?'&#128247;':'&#128206;';
 const diasTxt = d => `<span class="dias${d>=3?' atr':''}">${d} dia${d===1?'':'s'} út.${d>=3?' &#9888;':''}</span>`;
 function euCod(){ try{ return localStorage.getItem(LS_EU)||''; }catch(e){ return ''; } }
@@ -3068,12 +3081,14 @@ async function renderFlx(recarregar){
       $('fxV').onclick=()=>irPara('home'); $('fxT').onclick=async()=>{ if(await escolherEu(true)) renderFlx(true); }; return; }
   }
   const j=FX.lista, eu=j.eu, I=j.itens, interno=ehInterno(eu);
-  const G={comigo:I.filter(x=>x.comigo), fila:I.filter(x=>x.ativo && x.com==='Fila dos projetistas'), and:I.filter(x=>x.ativo && !x.comigo), fim:I.filter(x=>!x.ativo), fora:j.fora||[]};
-  const abas=[['comigo','Com você'], ...(interno?[['fila','Fila sem projetista']]:[]), ['and','Em andamento com outros'], ['fim','Concluídos'], ...(eu.perfil==='Admin'?[['fora','Fora do fluxo']]:[])];
+  const G={comigo:I.filter(x=>x.comigo), fila:I.filter(x=>x.ativo && x.com==='Fila dos projetistas'), and:I.filter(x=>x.ativo && !x.comigo), fim:I.filter(x=>!x.ativo), fora:j.fora||[],
+    ctr:I.filter(x=>x.ativo && x.venda)};
+  const verCtr=eu.perfil==='Admin' || ehCtr(eu);
+  const abas=[['comigo','Com você'], ...(interno?[['fila','Fila sem projetista']]:[]), ...(verCtr?[['ctr','Contratos']]:[]), ['and','Em andamento com outros'], ['fim','Concluídos'], ...(eu.perfil==='Admin'?[['fora','Fora do fluxo']]:[])];
   if(!abas.some(a=>a[0]===FX.aba)) FX.aba='comigo';
   const q=semAcento(FX.q);
   const L=G[FX.aba].filter(x=>!q || semAcento([x.numero,x.cliente,x.propriedade,x.consultor,x.municipio,x.projetistaNome,x.situacao].join(' ')).includes(q));
-  const vazio={comigo:'Nada aguardando você agora. &#127881;', fila:'Nenhum projeto esperando na fila.', and:'Nenhum projeto em andamento com outras pessoas.', fim:'Nenhum projeto concluído ainda.', fora:'Todos os protocolos já estão no fluxo.'}[FX.aba];
+  const vazio={comigo:'Nada aguardando você agora. &#127881;', fila:'Nenhum projeto esperando na fila.', and:'Nenhum projeto em andamento com outras pessoas.', fim:'Nenhum projeto concluído ainda.', ctr:'Nenhuma venda aguardando pedido ou contrato.', fora:'Todos os protocolos já estão no fluxo.'}[FX.aba];
   el.innerHTML=`<div class="vwrap" style="max-width:1050px">
     <div class="vtop"><h2>&#128260; Fluxo de projetos</h2><span class="vsub">${esc(eu.nome)} · ${esc(eu.perfil)} · <a href="#" id="fxTroca">trocar usuário</a></span><span class="sp"></span>
       <button class="btn sec" id="fxAtu">&#8635; Atualizar</button></div>
@@ -3082,7 +3097,8 @@ async function renderFlx(recarregar){
     ${FX.aba==='fora'?'<p class="dica" style="margin-bottom:8px">Protocolos enviados antes do fluxo (ou só registrados). Abra e clique em <b>Colocar no fluxo</b> para mandar à fila dos projetistas.</p>':''}
     <div class="fxL">${L.slice(0,300).map(x=>FX.aba==='fora'?itemFora(x):itemFx(x)).join('') || `<p class="dica" style="padding:18px 4px">${vazio}</p>`}</div>
     <p class="hfoot">Etapas: <b>Enviado à engenharia</b> (fila) → <b>Em orçamento</b> (projetista) → <b>Aguardando validação</b> (gerente) → <b>Liberado ao consultor</b> → <b>Proposta enviada</b> → Venda fechada/Perdido.
-      Pendência com consultor e Ajustes solicitados voltam para quem precisa agir. Em vermelho: parado há 3 dias úteis ou mais.</p></div>`;
+      Depois da venda: <b>Pedido para contrato</b> (consultor anexa o pedido) → <b>Contrato em validação</b> (gerente) → <b>Contrato validado</b> → Contrato assinado.
+      Pendência com consultor e Ajustes voltam para quem precisa agir. Em vermelho: parado há 3 dias úteis ou mais.</p></div>`;
   el.querySelectorAll('.fxTab').forEach(b=>b.onclick=()=>{ FX.aba=b.dataset.k; renderFlx(); });
   el.querySelectorAll('.fxIt').forEach(b=>b.onclick=()=>abrirProt(b.dataset.n));
   let tq; $('fxQ').oninput=e=>{ clearTimeout(tq); tq=setTimeout(()=>{ FX.q=e.target.value; renderFlx(); const i=$('fxQ'); i.focus(); i.setSelectionRange(i.value.length,i.value.length); },250); };
@@ -3111,7 +3127,7 @@ function chipArq(a, numero){
   return `<button class="fchip" data-id="${esc(a.id)}" data-n="${esc(numero)}" title="Baixar ${esc(a.nome)}">${iconeArq(a.nome)} ${esc(a.nome)} <small>${fmtTam(a.tam)}</small>${a.alt?' <em>alterado na validação</em>':''}${a.pub===false?' &#128274;':''}</button>`;
 }
 function renderProt(){
-  const d=FX.prot, x=d.item, eu=d.eu, interno=ehInterno(eu), n=x.numero, A=d.acoes, ar=d.arquivos;
+  const d=FX.prot, x=d.item, eu=d.eu, interno=ehInterno(eu), ctrU=ehCtr(eu), priv=interno||ctrU, n=x.numero, A=d.acoes, ar=d.arquivos;
   const acs=A.filter(a=>ACAO_ROT[a]);
   const evs=d.eventos;
   const pubs=t=>[].concat(...evs.filter(e=>t.includes(e.tipo)).map(e=>e.arquivos.filter(a=>a.pub)));
@@ -3131,8 +3147,18 @@ function renderProt(){
       <div class="gcard"><h3>&#128196; 04 Liberado</h3>${lista(ar.liberado, 'Nenhum PDF ainda. O gerente gera os PDFs e libera na aprovação.')}</div>`;
   } else if(interno && ar && ar.erro) lado=`<div class="gcard"><p class="uErr">${esc(ar.erro)}</p></div>`;
   else if(d.noFluxo){
-    lado=`<div class="gcard"><h3>&#128196; Liberado para você</h3>${lista(pubs(['aprovado']), 'Os PDFs aprovados pelo gerente aparecem aqui.')}</div>
+    lado=`<div class="gcard"><h3>&#128196; ${ctrU?'Proposta liberada ao consultor':'Liberado para você'}</h3>${lista(pubs(['aprovado']), 'Os PDFs aprovados pelo gerente aparecem aqui.')}</div>
       <div class="gcard"><h3>&#128206; Enviados pelo consultor</h3>${lista(pubs(['envio','resposta']), '—')}</div>`;
+    const ped=pubs(['pedidoVenda']);
+    if(!ctrU && ped.length) lado+=`<div class="gcard"><h3>&#128206; Pedido enviado para contrato</h3>${lista(ped, '—')}</div>`;
+  }
+  if(ar && ar.contrato){                                                   // v1.27: pedido + contrato (só gerente e contratos)
+    const c=ar.contrato;
+    lado+=`<div class="gcard"><h3>&#128209; Pedido e contrato${c.versao?` <small style="color:var(--sub);font-weight:400">· atual: C${c.versao}</small>`:''}</h3>
+      <p class="dica" style="margin:2px 0 4px"><b>Pedido do cliente</b></p>${lista(c.pedido, 'O consultor ainda não anexou o pedido.')}
+      <p class="dica" style="margin:10px 0 4px"><b>Minutas do contrato</b> (pasta 06 Contrato/Minutas)</p>${lista(c.minutas, 'Nenhum arquivo ainda.')}
+      ${A.includes('contrato')?`<label class="btn sec" style="display:inline-block;margin-top:8px;cursor:pointer">&#43; Enviar arquivo do contrato<input type="file" id="pUpC" multiple hidden></label>`:''}
+      <p class="dica" style="margin-top:6px">&#128274; Só o gerente e Contratos abrem estes arquivos.</p></div>`;
   }
   const tl=evs.map(e=>{ const sis=!e.codigo, meu=e.codigo===eu.codigo, rot=EV_ROT[e.tipo]||'';
     return `<div class="ev${sis?' sis':''}${meu?' eu':''}"><div class="av">${sis?'&#9200;':esc(iniciais(e.nome))}</div><div class="bd">
@@ -3150,9 +3176,9 @@ function renderProt(){
       ${!d.noFluxo?'<div class="pBola">Este protocolo ainda não está no fluxo de projetos (foi registrado antes, ou só baixado em ZIP).</div>':''}
       ${acs.length?`<div class="pAcs">${acs.map(a=>`<button class="btn ${ACAO_ROT[a][1]}" data-ac="${a}">${ACAO_ROT[a][0]}</button>`).join('')}</div>`:''}</div>
     ${d.noFluxo?`<div class="pGrid"><div class="tl"><h3>Linha do tempo</h3>${tl||'<p class="dica">Sem eventos.</p>'}
-      ${A.includes('mensagem')?`<div class="comp"><textarea id="pMsg" placeholder="Escreva uma mensagem para ${interno?'o consultor e a engenharia':'a engenharia'}…" maxlength="3000"></textarea>
+      ${A.includes('mensagem')?`<div class="comp"><textarea id="pMsg" placeholder="Escreva uma mensagem para ${x.venda?(ctrU?'o gerente e o consultor':interno?'o consultor e Contratos':'o gerente e Contratos'):interno?'o consultor e a engenharia':'a engenharia'}…" maxlength="3000"></textarea>
         <div class="lin"><label class="fchip" style="cursor:pointer">&#128206; Anexar<input type="file" id="pArq" multiple hidden></label><span id="pArqN" class="dica"></span>
-          ${interno?'<label class="dica" style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="pPub" checked> anexos visíveis ao consultor</label>':''}
+          ${priv?`<label class="dica" style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="pPub"${ctrU?'':' checked'}> anexos visíveis ao consultor</label>`:''}
           <span class="sp" style="flex:1"></span><button class="btn pri" id="pEnv">Enviar</button></div></div>`:''}</div>
       <div class="pSide">${lado}</div></div>`:''}</div>`;
   $('pVolta').onclick=()=>{ irPara('flx'); renderFlx(true); };
@@ -3162,18 +3188,20 @@ function renderProt(){
   if($('pCam')) $('pCam').onclick=async e=>{ const t='G:\\'+ar.caminho; try{ await navigator.clipboard.writeText(t); e.target.textContent='Copiado ✓'; }catch(_){ prompt('Caminho da pasta:', t); } };
   if($('pUpT')) $('pUpT').onchange=async e=>{ const fs=[...e.target.files]; if(!fs.length) return;
     try{ await subirVarios(n, 'trabalho', fs); toast(`&#10003; ${fs.length} arquivo(s) na pasta 02 Trabalho.`); abrirProt(n, true); }catch(err){ toast('Não foi possível enviar: '+esc(err.message), true); } };
+  if($('pUpC')) $('pUpC').onchange=async e=>{ const fs=[...e.target.files]; if(!fs.length) return;
+    try{ await subirVarios(n, 'contrato', fs); toast(`&#10003; ${fs.length} arquivo(s) em 06 Contrato/Minutas.`); abrirProt(n, true); }catch(err){ toast('Não foi possível enviar: '+esc(err.message), true); } };
   if($('pArq')) $('pArq').onchange=e=>{ const fs=[...e.target.files]; $('pArqN').textContent=fs.length?fs.map(f=>f.name).join(', '):'';
-    if($('pPub') && fs.length) $('pPub').checked=fs.every(f=>/\.(pdf|jpe?g|png|gif|webp|heic)$/i.test(f.name)); };   // Excel/DWG anexado = interno por padrão
+    if($('pPub') && fs.length && !ctrU) $('pPub').checked=fs.every(f=>/\.(pdf|jpe?g|png|gif|webp|heic)$/i.test(f.name)); };   // Excel/DWG anexado = interno por padrão
   if($('pEnv')) $('pEnv').onclick=e=>enviarMsg(e.target);
   const tlEl=$('vProt').querySelector('.tl'); if(tlEl && evs.length>6) setTimeout(()=>{ $('pMsg')?.scrollIntoView({block:'nearest'}); },50);
 }
 async function enviarMsg(btn){
-  const d=FX.prot, n=d.item.numero, t=$('pMsg').value.trim(), fs=[...$('pArq').files], interno=ehInterno(d.eu);
+  const d=FX.prot, n=d.item.numero, t=$('pMsg').value.trim(), fs=[...$('pArq').files], interno=ehInterno(d.eu), ctrU=ehCtr(d.eu);
   if(!t && !fs.length){ $('pMsg').focus(); return; }
-  const pub = interno ? $('pPub').checked : true;
+  const pub = (interno||ctrU) ? $('pPub').checked : true;
   btn.disabled=true; btn.textContent='Enviando…';
   try{
-    const up=await subirVarios(n, pub?'mensagens':'interno', fs);
+    const up=await subirVarios(n, pub?'mensagens':ctrU?'ctranexo':'interno', fs);
     await fxApi({acao:'fluxoAcao', numero:n, tipo:'mensagem', texto:t, arquivos:up.map(a=>({id:a.id, pub}))}, true);
     FX.lista=null; await abrirProt(n, true);
   }catch(e){ toast('Mensagem não enviada: '+esc(e.message), true); btn.disabled=false; btn.textContent='Enviar'; }
@@ -3200,7 +3228,7 @@ async function baixarFx(numero, id, btn){
 const caixaSel=(L, marcado, vazio)=>L.length?`<div class="selL">${L.map(a=>`<label><input type="checkbox" value="${esc(a.id)}"${marcado(a)?' checked':''}>${iconeArq(a.nome)}<span>${esc(a.nome)}</span><small>${fmtTam(a.tam)} · ${esc(quando(a.mod))}</small></label>`).join('')}</div>`:`<p class="dica">${vazio}</p>`;
 const marcados=()=>[...document.querySelectorAll('#mBody .selL input:checked')].map(i=>i.value);
 async function acaoProt(a, btn){
-  if(['aprovar','devolver','enviarValidacao'].includes(a)){   // a pasta pode ter mudado pelo Drive do PC depois que a tela abriu
+  if(['aprovar','devolver','enviarValidacao','enviarContrato'].includes(a)){   // a pasta pode ter mudado pelo Drive do PC depois que a tela abriu
     if(btn){ btn.disabled=true; btn.textContent='Conferindo a pasta…'; }
     try{ FX.prot=await fxApi({acao:'protocolo', numero:FX.prot.item.numero}); }catch(e){}
     renderProt(); btn=document.querySelector(`#vProt [data-ac="${a}"]`);
@@ -3239,15 +3267,39 @@ async function acaoProt(a, btn){
     else if(a==='proposta'){ r=await perguntar('Proposta enviada ao cliente', caixaTxt('Observação (opcional)','Ex.: enviada por WhatsApp em reunião'), ()=>({texto:$('mIn').value.trim()})); }
     else if(a==='resultado'){ r=await perguntar('Resultado da proposta', `<label style="display:block;font-size:.85rem;margin-bottom:4px">Resultado</label><select id="fxR"><option>Venda fechada</option><option>Perdido</option></select>${caixaTxt('Observação (opcional)','Ex.: perdido por preço; fechou com desconto de 5%')}`, ()=>({texto:$('mIn').value.trim(), resultado:$('fxR').value})); }
     else if(a==='cancelar'){ r=await perguntar('Cancelar protocolo', `${caixaTxt('Motivo','Ex.: cliente desistiu',1)}${errHtml()}`, ()=>({texto:$('mIn').value.trim()})); if(r && !r.texto){ erro='Escreva o motivo.'; continue; } }
+    else if(a==='enviarPedido'){ destino='pedido';                            // v1.27: contrato
+      r=await perguntar('Anexar pedido e enviar para contrato', `<p style="font-size:.86rem">O pedido assinado pelo cliente (PDF ou foto) vai para o protocolo e uma cópia chega para o <b>gerente</b> e para <b>Contratos</b> fazerem o contrato.</p>
+        <label style="display:block;font-size:.85rem;margin:8px 0 4px">Pedido (PDF ou imagem) <b style="color:#c62828">*</b></label><input type="file" id="fxF" multiple accept=".pdf,application/pdf,image/*">
+        ${caixaTxt('Observação (opcional)','Ex.: entrada de 30%, entrega em março, contato do financeiro')}${errHtml()}`, ()=>({texto:$('mIn').value.trim(), fs:[...$('fxF').files]}));
+      if(r && !r.fs.length){ erro='Anexe o pedido.'; continue; }
+      if(r && r.fs.some(f=>!/\.(pdf|jpe?g|png|gif|webp|heic|heif)$/i.test(f.name))){ erro='O pedido precisa ser PDF ou imagem (foto).'; continue; }
+    }
+    else if(a==='enviarContrato'){ destino='contrato';
+      const mins=ar.contrato?.minutas||[], v=(ar.contrato?.versao||0)+1;
+      r=await perguntar(`Enviar contrato para validação (C${v})`, `<p style="font-size:.85rem">Escolha o(s) arquivo(s) do contrato e/ou envie agora. O app guarda uma <b>cópia congelada</b> (C${v}) — é exatamente isso que o gerente vai validar.</p>
+        ${caixaSel(mins, ()=>mins.length===1, 'Nenhum arquivo em 06 Contrato/Minutas ainda — envie abaixo.')}
+        <label style="display:block;font-size:.85rem;margin:8px 0 4px">Enviar arquivo agora (Word, PDF…)</label><input type="file" id="fxF" multiple>
+        ${caixaTxt('Observação para o gerente (opcional)','Ex.: cláusula de multa revisada conforme pedido')}${errHtml()}`, ()=>({texto:$('mIn').value.trim(), ids:marcados(), fs:[...$('fxF').files]}));
+      if(r && !r.ids.length && !r.fs.length){ erro='Escolha ou envie o arquivo do contrato.'; continue; }
+    }
+    else if(a==='aprovarContrato'){ destino='contrato';
+      r=await perguntar('Validar contrato', `<p style="font-size:.86rem">O contrato volta para <b>Contratos</b> como validado.</p>
+        <label style="display:block;font-size:.85rem;margin:8px 0 4px">Versão com seus ajustes (opcional)</label><input type="file" id="fxF" multiple>
+        ${caixaTxt('Mensagem (opcional)','Ex.: pode colher as assinaturas')}${errHtml()}`, ()=>({texto:$('mIn').value.trim(), fs:[...$('fxF').files]})); }
+    else if(a==='devolverContrato'){ destino='ctranexo';
+      r=await perguntar('Devolver contrato com ajustes', `${caixaTxt('O que precisa mudar?','Ex.: cláusula 5: prazo de entrega de 60 para 90 dias',1)}${anexo('Anexos (opcional — ex.: contrato marcado)')}${errHtml()}`, ()=>({texto:$('mIn').value.trim(), fs:[...$('fxF').files]})); }
+    else if(a==='concluirContrato'){ destino='ctranexo';
+      r=await perguntar('Contrato assinado', `<p style="font-size:.86rem">Encerra o protocolo. Gerente e consultor são avisados.</p>${anexo('Contrato assinado (opcional — fica só para gerente e Contratos)')}
+        ${caixaTxt('Observação (opcional)','Ex.: assinado em 20/01, via física no arquivo')}${errHtml()}`, ()=>({texto:$('mIn').value.trim(), fs:[...$('fxF').files]})); }
     else if(a==='reabrir'){ r=await perguntar('Reabrir protocolo', caixaTxt('Motivo (opcional)','Ex.: cliente pediu alteração'), ()=>({texto:$('mIn').value.trim()})); }
     if(!r) return;
-    if(['pedirInfo','responder','devolver'].includes(a) && !r.texto){ erro='Escreva a mensagem — ela é obrigatória nesta etapa.'; continue; }
+    if(['pedirInfo','responder','devolver','devolverContrato'].includes(a) && !r.texto){ erro='Escreva a mensagem — ela é obrigatória nesta etapa.'; continue; }
     break;
   }
   if(!r) return;
   const t0=btn?.innerHTML; if(btn){ btn.disabled=true; btn.textContent='Enviando…'; }
   try{
-    if(r.fs?.length) arquivos=(await subirVarios(n, destino, r.fs)).map(f=>a==='aprovar'?f.id:{id:f.id, pub:destino!=='interno'});
+    if(r.fs?.length) arquivos=(await subirVarios(n, destino, r.fs)).map(f=>a==='aprovar'||/Pedido|Contrato/.test(a)?f.id:{id:f.id, pub:destino!=='interno'});
     const ids=(r.ids||[]).concat(arquivos);
     const j=await fxApi({...P, texto:r.texto||'', resultado:r.resultado||'', arquivos:ids}, true);
     const ev=j.evento||{};

@@ -36,6 +36,12 @@
  *    Andamento. Alerta automático (dias úteis, 8h) quando a etapa fica parada 3 dias úteis ou mais.
  *    A pasta "Projetos" é compartilhada sozinha (editor) com o e-mail de cada Projetista ativo da aba Consultores.
  *    Ao atualizar para a v10: execute "configurar" (cria as abas, a pasta Projetos e o alerta diário).
+ *  - (v11) CONTRATO depois da venda: Venda fechada → o consultor anexa o PEDIDO (PDF/foto) → "Pedido para contrato"
+ *    (cópia para o gerente/Admin e para o perfil novo "Contratos" — supervisão administrativa) → Contratos envia o
+ *    contrato → "Contrato em validação" (gerente) → "Contrato validado" (volta para Contratos) ou "Ajustes no contrato"
+ *    → "Contrato assinado". Arquivos em 06 Contrato (Pedido · Minutas · Versões/C1, C2… congeladas · Anexos).
+ *    O contrato só é visto por Admin e Contratos (projetista e consultor não abrem); o pedido o consultor também vê.
+ *    Ao atualizar para a v11: cole o script, publique nova versão (não precisa executar "configurar").
  *
  * ARMAZENAMENTO (v2):
  *  - A planilha guarda só o ÍNDICE (uma linha leve por revisão) → continua rápida com o passar dos anos.
@@ -57,11 +63,16 @@ const ABA_A = 'Andamento';
 const CAB_P = ['Número','Revisão','Número completo','Consultor','Código','Cliente','Propriedade','Município','Área (ha)','Tipo','Data do protocolo','Salvo em','Hash','Arquivo (ID)','Arquivo (link)','Modalidade','Cultura','Sistema'];
 const CAB_C = ['Nome','Código','PIN','Ativo','E-mail','Perfil'];
 const CAB_A = ['Número','Situação','Responsável','Atualizado em','Observação','Aviso'];
-const PERFIS = ['Consultor','Projetista','Gestor','Admin'];
+const PERFIS = ['Consultor','Projetista','Contratos','Gestor','Admin'];
 /* v10: situações do fluxo + as antigas (Recebido/Em projeto/Projeto concluído) continuam aceitas p/ os protocolos já gravados */
 const STATUS = ['Enviado à engenharia','Em orçamento','Pendência com consultor','Aguardando validação','Ajustes solicitados','Liberado ao consultor',
-  'Proposta enviada','Venda fechada','Perdido','Cancelado','Recebido','Em projeto','Projeto concluído'];
+  'Proposta enviada','Venda fechada','Pedido para contrato','Contrato em validação','Ajustes no contrato','Contrato validado','Contrato assinado',
+  'Perdido','Cancelado','Recebido','Em projeto','Projeto concluído'];
 const ATIVOS = ['Enviado à engenharia','Em orçamento','Pendência com consultor','Aguardando validação','Ajustes solicitados','Liberado ao consultor'];
+/* v11: etapa de contrato (depois da venda) */
+const CONTRATO = ['Pedido para contrato','Contrato em validação','Ajustes no contrato','Contrato validado'];
+const ANDANDO = ATIVOS.concat(['Venda fechada'], CONTRATO);                  // alguém precisa agir: conta dias úteis e gera alerta
+const VENDIDO = ['Venda fechada'].concat(CONTRATO, ['Contrato assinado']);
 const N_COLS = CAB_P.length;   // 18 (A..R)
 const COL_ARQ = 14;            // coluna N
 const N_INDICE = 13;           // colunas A..M = índice
@@ -72,9 +83,9 @@ const CAB_N = ['Código','Endpoint','Ativado em','Aparelho','Último envio'];
 const PUSH_SUB = 'https://jpbolsairriga-lgtm.github.io/adutora/protocolo/';   // contato exigido pelo Web Push (claim "sub")
 /* v10: fluxo de projetos */
 const ABA_F = 'Fluxo', ABA_T = 'Linha do tempo';
-const CAB_F = ['Número','Projetista','Pasta (ID)','Versão','Enviado p/ validação em','Alerta em','Pasta (link)','Entrou no fluxo em'];
+const CAB_F = ['Número','Projetista','Pasta (ID)','Versão','Enviado p/ validação em','Alerta em','Pasta (link)','Entrou no fluxo em','Contrato (versão)'];
 const CAB_T = ['Número','Em','Código','Nome','Tipo','Texto','Arquivos','Avisados','Situação'];
-const SUBS = {consultor:'01 Consultor', trabalho:'02 Trabalho', versoes:'03 Versões', liberado:'04 Liberado', mensagens:'05 Mensagens'};
+const SUBS = {consultor:'01 Consultor', trabalho:'02 Trabalho', versoes:'03 Versões', liberado:'04 Liberado', mensagens:'05 Mensagens', contrato:'06 Contrato'};
 const MAX_UP = 25 * 1024 * 1024;                 // 25 MB por arquivo enviado pelo app (o Apps Script aceita ~50 MB por chamada)
 
 /* planilha usada: a do próprio script (Extensões → Apps Script) ou, se o script foi criado solto,
@@ -137,12 +148,14 @@ function garantirAbas(){
   if(!a){ a = ss.insertSheet(ABA_A); a.getRange('A:F').setNumberFormat('@'); a.appendRow(CAB_A); a.setFrozenRows(1); }
   else if(a.getRange(1, 6).getDisplayValue() !== 'Aviso') a.getRange(1, 6).setValue('Aviso');   // v8
   if(!ss.getSheetByName(ABA_N)){ const n = ss.insertSheet(ABA_N); n.getRange('A:E').setNumberFormat('@'); n.appendRow(CAB_N); n.setFrozenRows(1); }   // v9
-  if(!ss.getSheetByName(ABA_F)){ const f = ss.insertSheet(ABA_F); f.getRange('A:H').setNumberFormat('@'); f.appendRow(CAB_F); f.setFrozenRows(1); }   // v10
+  { let f = ss.getSheetByName(ABA_F);                                                                                     // v10
+    if(!f){ f = ss.insertSheet(ABA_F); f.getRange('A:I').setNumberFormat('@'); f.appendRow(CAB_F); f.setFrozenRows(1); }
+    else if(f.getRange(1, 9).getDisplayValue() !== CAB_F[8]) f.getRange(1, 9).setValue(CAB_F[8]); }                       // v11
   if(!ss.getSheetByName(ABA_T)){ const t = ss.insertSheet(ABA_T); t.getRange('A:I').setNumberFormat('@'); t.appendRow(CAB_T); t.setFrozenRows(1); }
   const props = PropertiesService.getScriptProperties();
-  if(props.getProperty('PERFIS_V') !== '10'){                                   // v10: lista suspensa do Perfil ganha "Projetista"
+  if(props.getProperty('PERFIS_V') !== '11'){                                   // v10/v11: lista suspensa do Perfil ganha "Projetista" e "Contratos"
     try{ c.getRange('F2:F').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(PERFIS, true).setAllowInvalid(false).build()); }catch(e){}
-    props.setProperty('PERFIS_V', '10');
+    props.setProperty('PERFIS_V', '11');
   }
   renumerar(c, p);                               // códigos em letras → números (BI-NN-…)
 }
@@ -157,7 +170,7 @@ function criarPerfis(c){
   }
   try{ c.getRange('F2:F').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(PERFIS, true).setAllowInvalid(false).build()); }catch(e){}
 }
-function perfilDe(x){ x = String(x || '').trim(); return /^adm/i.test(x) ? 'Admin' : /^ges/i.test(x) ? 'Gestor' : /^proj/i.test(x) ? 'Projetista' : 'Consultor'; }
+function perfilDe(x){ x = String(x || '').trim(); return /^adm/i.test(x) ? 'Admin' : /^ges/i.test(x) ? 'Gestor' : /^proj/i.test(x) ? 'Projetista' : /^(cont|sup)/i.test(x) ? 'Contratos' : 'Consultor'; }
 /* v4: preenche Modalidade/Cultura/Sistema dos protocolos já gravados lendo os arquivos */
 function completar(sh){
   sh.getRange(1, 16, 1, 3).setValues([CAB_P.slice(15)]);
@@ -256,7 +269,7 @@ function rotear(p){
     _CONS = null;
     garantirAbas();
     switch(p.acao){
-      case 'consultores': return {ok:true, versao:10, pushChave:chavePushSegura(), status:STATUS, perfis:PERFIS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
+      case 'consultores': return {ok:true, versao:11, pushChave:chavePushSegura(), status:STATUS, perfis:PERFIS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
       case 'lista':  autenticar(p); return {ok:true, protocolos: listar(cod(p))};
       case 'abrir':
         if(p.admCodigo){ autenticarPerfil(p, ['Admin']); return abrir(null, traduzir(p.numero), String(p.gz||'') === '1', p.rev); }
@@ -568,11 +581,16 @@ function b64url(b){ return Utilities.base64EncodeWebSafe(sem(b)).replace(/=+$/, 
    na aba "Linha do tempo", situação na aba Andamento, avisos pelas notificações do app.
    "Com quem está a bola" sai da situação atual: fila dos projetistas, projetista, gerente (Admin) ou consultor dono. */
 const ROT_TIPO = {envio:'Enviado à engenharia', assumir:'Em orçamento', pedido:'Pendência com consultor', resposta:'Resposta do consultor',
-  versao:'Aguardando validação', devolvido:'Ajustes solicitados', aprovado:'Liberado ao consultor', situacao:'Situação', msg:'Mensagem', alerta:'Atrasado'};
+  versao:'Aguardando validação', devolvido:'Ajustes solicitados', aprovado:'Liberado ao consultor', situacao:'Situação', msg:'Mensagem', alerta:'Atrasado',
+  pedidoVenda:'Pedido para contrato', contrato:'Contrato em validação', contratoDevolvido:'Ajustes no contrato', contratoOk:'Contrato validado', assinado:'Contrato assinado'};
 function agora(){ return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'); }
 function seguro(x){ x = String(x == null ? '' : x); return /^[=+\-@]/.test(x) ? "'" + x : x; }   // texto nunca vira fórmula
 const interno = u => u.perfil === 'Admin' || u.perfil === 'Projetista';                          // vê arquivos originais
 const podeVer = (u, l) => u.perfil !== 'Consultor' || l.codigo === u.codigo;
+const ctrU = u => u.perfil === 'Contratos';                                                     // v11: supervisão administrativa (contratos)
+/* quem abre cada arquivo da linha do tempo: pub = consultor também · ctr = arquivo do contrato (só Admin e Contratos) · resto = engenharia */
+const ve = (u, a) => u.perfil === 'Admin' || !!a.pub || (a.ctr ? ctrU(u) : interno(u));
+function contratos(){ const c = codigosPerfil('Contratos'); return c.length ? c : codigosPerfil('Admin'); }
 function nomeDe(cod){ const c = consultores().find(x => x.codigo === cod); return c ? c.nome : (cod || ''); }
 function codigosPerfil(perfil){ return consultores().filter(c => c.ativo && c.perfil === perfil).map(c => c.codigo); }
 function ultimas(){ const m = {}; linhas().forEach(l => { if(!m[l.numero] || l.rev > m[l.numero].rev) m[l.numero] = l; }); return m; }
@@ -582,7 +600,7 @@ function fluxos(){
   const sh = planilha().getSheetByName(ABA_F), m = {}; if(!sh) return m;
   const n = sh.getLastRow(); if(n < 2) return m;
   sh.getRange(2, 1, n-1, CAB_F.length).getDisplayValues().forEach((r, i) => {
-    if(r[0]) m[r[0]] = {row:i+2, numero:r[0], projetista:normCod(r[1]), pasta:r[2], versao:Number(r[3])||0, envioEm:r[4], alerta:r[5], link:r[6], entrou:r[7]};
+    if(r[0]) m[r[0]] = {row:i+2, numero:r[0], projetista:normCod(r[1]), pasta:r[2], versao:Number(r[3])||0, envioEm:r[4], alerta:r[5], link:r[6], entrou:r[7], contrato:Number(r[8])||0};
   });
   return m;
 }
@@ -590,7 +608,7 @@ function salvarFluxo(f){
   const sh = planilha().getSheetByName(ABA_F);
   if(!f.row) f.row = sh.getLastRow() + 1;
   sh.getRange(f.row, 1, 1, CAB_F.length).setNumberFormat('@')
-    .setValues([[f.numero, f.projetista || '', f.pasta || '', String(f.versao || 0), f.envioEm || '', f.alerta || '', f.link || '', f.entrou || '']]);
+    .setValues([[f.numero, f.projetista || '', f.pasta || '', String(f.versao || 0), f.envioEm || '', f.alerta || '', f.link || '', f.entrou || '', String(f.contrato || 0)]]);
 }
 /* ---- aba Linha do tempo ---- */
 function eventos(numero){
@@ -622,16 +640,21 @@ function comQuem(sit, f, l){
     case 'Enviado à engenharia': return f && f.projetista ? {tipo:'pessoa', cod:f.projetista} : {tipo:'fila'};
     case 'Em orçamento': case 'Ajustes solicitados': return f && f.projetista ? {tipo:'pessoa', cod:f.projetista} : {tipo:'fila'};
     case 'Pendência com consultor': case 'Liberado ao consultor': case 'Proposta enviada': return {tipo:'pessoa', cod:l.codigo};
-    case 'Aguardando validação': return {tipo:'gerente'};
+    case 'Aguardando validação': case 'Contrato em validação': return {tipo:'gerente'};
+    case 'Venda fechada': return {tipo:'pessoa', cod:l.codigo};                                   // v11: falta anexar o pedido
+    case 'Pedido para contrato': case 'Ajustes no contrato': case 'Contrato validado': return {tipo:'contratos'};
   }
   return {tipo:'nenhum'};
 }
-function rotuloQuem(q){ return q.tipo === 'pessoa' ? nomeDe(q.cod) : q.tipo === 'fila' ? 'Fila dos projetistas' : q.tipo === 'gerente' ? 'Gerente de engenharia' : ''; }
-function alvos(q){ return q.tipo === 'pessoa' ? [q.cod] : q.tipo === 'fila' ? projetistasOuGerente() : q.tipo === 'gerente' ? codigosPerfil('Admin') : []; }
-function comigo(q, u){ return q.tipo === 'pessoa' ? q.cod === u.codigo : q.tipo === 'fila' ? (u.perfil === 'Projetista' || (u.perfil === 'Admin' && !codigosPerfil('Projetista').length)) : q.tipo === 'gerente' ? u.perfil === 'Admin' : false; }
+function rotuloQuem(q){ if(q.tipo === 'contratos'){ const c = codigosPerfil('Contratos').map(nomeDe); return 'Contratos' + (c.length ? ' (' + c.join(', ') + ')' : ''); }
+  return q.tipo === 'pessoa' ? nomeDe(q.cod) : q.tipo === 'fila' ? 'Fila dos projetistas' : q.tipo === 'gerente' ? 'Gerente de engenharia' : ''; }
+function alvos(q){ return q.tipo === 'pessoa' ? [q.cod] : q.tipo === 'fila' ? projetistasOuGerente() : q.tipo === 'gerente' ? codigosPerfil('Admin') : q.tipo === 'contratos' ? contratos() : []; }
+function comigo(q, u){ return q.tipo === 'pessoa' ? q.cod === u.codigo : q.tipo === 'fila' ? (u.perfil === 'Projetista' || (u.perfil === 'Admin' && !codigosPerfil('Projetista').length))
+  : q.tipo === 'gerente' ? u.perfil === 'Admin' : q.tipo === 'contratos' ? (ctrU(u) || (u.perfil === 'Admin' && !codigosPerfil('Contratos').length)) : false; }
 function projetistasOuGerente(){ const p = codigosPerfil('Projetista'); return p.length ? p : codigosPerfil('Admin'); }
 /* quem acompanha a conversa: consultor dono, projetista (ou todos, se ninguém assumiu) e o gerente quando já participou/está validando */
 function participantes(l, f, sit){
+  if(VENDIDO.indexOf(sit) >= 0) return [l.codigo].concat(contratos(), codigosPerfil('Admin'));   // v11: depois da venda a conversa é consultor + contratos + gerente
   const P = [l.codigo].concat(f && f.projetista ? [f.projetista] : projetistasOuGerente()), adm = codigosPerfil('Admin');
   if(sit === 'Aguardando validação') return P.concat(adm);
   const quem = {}; eventos(l.numero).forEach(e => { quem[e.codigo] = 1; });
@@ -710,15 +733,23 @@ function arquivosDe(ids, dentro, pub){
   });
 }
 /* anexos de mensagem: o que o consultor vê fica em 05 Mensagens (ou 01 Consultor); anexo interno pode estar em qualquer pasta do projeto */
-function anexos(p, u, p0){
-  const msgs = subDe(p0, 'mensagens').getId(), cons = subDe(p0, 'consultor').getId();
+function anexos(p, u, p0, sit){
+  const msgs = subDe(p0, 'mensagens').getId(), cons = subDe(p0, 'consultor').getId(), priv = interno(u) || ctrU(u);
+  const ctrId = ctrU(u) ? subDe(p0, 'contrato').getId() : '';
   return (Array.isArray(p.arquivos) ? p.arquivos : []).slice(0, 20).map(x => {
-    const id = String(typeof x === 'object' ? x.id : x), pub = !interno(u) || (typeof x === 'object' && !!x.pub);
+    const id = String(typeof x === 'object' ? x.id : x), pub = !priv || (typeof x === 'object' && !!x.pub);
     const a = DriveApp.getFileById(id);
-    const ok = pub ? (pertence(a, msgs) || pertence(a, cons)) : pertence(a, p0.getId());
+    const ok = pub ? (pertence(a, msgs) || pertence(a, cons)) : pertence(a, ctrU(u) ? ctrId : p0.getId());
     if(!ok) throw new Error('Arquivo fora da pasta do projeto: ' + a.getName());
-    return {id:a.getId(), nome:a.getName(), tam:a.getSize(), pub:pub};
+    const o = {id:a.getId(), nome:a.getName(), tam:a.getSize(), pub:pub};
+    if(!pub && (ctrU(u) || (u.perfil === 'Admin' && VENDIDO.indexOf(sit) >= 0))) o.ctr = true;   // v11: anexo interno na etapa do contrato
+    return o;
   });
+}
+/* v11: arquivos do contrato (dentro de 06 Contrato) */
+function arqContrato(p, p0, sub){
+  const pasta = sub ? subDe(subDe(p0, 'contrato'), sub) : subDe(p0, 'contrato');
+  return arquivosDe(p.arquivos, pasta, false).map(a => { a.ctr = true; return a; });
 }
 function alteradosDesde(p0, desde){ return desde ? listarPasta(subDe(p0, 'trabalho')).filter(a => a.mod > desde) : []; }
 
@@ -726,9 +757,9 @@ function alteradosDesde(p0, desde){ return desde ? listarPasta(subDe(p0, 'trabal
 function itemFluxo(l, f, s, u){
   const sit = (s && s.status) || 'Enviado à engenharia', q = comQuem(sit, f, l), desde = (s && s.em) || f.entrou;
   return {numero:l.numero, rev:l.rev, cliente:l.cliente, propriedade:l.propriedade, municipio:l.municipio, area:l.area, tipo:l.tipo,
-    consultor:l.consultor, codigo:l.codigo, situacao:sit, desde:desde, dias:ATIVOS.indexOf(sit) >= 0 ? diasUteis(desde) : 0,
-    projetista:f.projetista || '', projetistaNome:f.projetista ? nomeDe(f.projetista) : '', versao:f.versao, entrou:f.entrou,
-    com:rotuloQuem(q), comigo:comigo(q, u), ativo:ATIVOS.indexOf(sit) >= 0};
+    consultor:l.consultor, codigo:l.codigo, situacao:sit, desde:desde, dias:ANDANDO.indexOf(sit) >= 0 ? diasUteis(desde) : 0,
+    projetista:f.projetista || '', projetistaNome:f.projetista ? nomeDe(f.projetista) : '', versao:f.versao, entrou:f.entrou, contrato:f.contrato || 0,
+    com:rotuloQuem(q), comigo:comigo(q, u), ativo:ANDANDO.indexOf(sit) >= 0, venda:VENDIDO.indexOf(sit) >= 0};
 }
 function fluxoLista(u){
   const F = fluxos(), st = situacoes(), L = ultimas(), itens = [];
@@ -752,10 +783,16 @@ function acoesPara(u, l, f, sit){
   if(sit === 'Pendência com consultor' && (adm || dono)) A.push('responder');
   if(sit === 'Aguardando validação' && adm){ A.push('aprovar'); A.push('devolver'); }
   if(sit === 'Liberado ao consultor' && (adm || dono)) A.push('proposta');
-  if((sit === 'Liberado ao consultor' || sit === 'Proposta enviada') && (adm || dono)) A.push('resultado');
+  if((sit === 'Liberado ao consultor' || sit === 'Proposta enviada' || sit === 'Venda fechada') && (adm || dono)) A.push('resultado');
+  const ctr = ctrU(u);                                                           // v11: contrato
+  if((sit === 'Venda fechada' || sit === 'Pedido para contrato') && (adm || dono)) A.push('enviarPedido');
+  if((sit === 'Pedido para contrato' || sit === 'Ajustes no contrato') && (adm || ctr)) A.push('enviarContrato');
+  if(sit === 'Contrato em validação' && adm){ A.push('aprovarContrato'); A.push('devolverContrato'); }
+  if(sit === 'Contrato validado' && (adm || ctr)) A.push('concluirContrato');
+  if(VENDIDO.indexOf(sit) >= 0 && (adm || ctr)) A.push('contrato');
   if(ATIVOS.indexOf(sit) >= 0 && (adm || dono)) A.push('cancelar');
   if((interno(u) && ATIVOS.indexOf(sit) >= 0) || adm) A.push('trabalho');
-  if(adm && ATIVOS.indexOf(sit) < 0) A.push('reabrir');
+  if(adm && ANDANDO.indexOf(sit) < 0) A.push('reabrir');
   return A;
 }
 function protoDetalhe(u, numero){
@@ -764,11 +801,15 @@ function protoDetalhe(u, numero){
   const f = fluxos()[numero] || null, s = situacoes()[numero] || null, noFluxo = !!(f && f.entrou);
   const sit = (s && s.status) || (noFluxo ? 'Enviado à engenharia' : 'Recebido');
   const ev = noFluxo ? eventos(numero).map(e => ({em:e.em, codigo:e.codigo, nome:e.nome, tipo:e.tipo, texto:e.texto, situacao:e.situacao,
-    arquivos:e.arquivos.filter(a => interno(u) || a.pub), ocultos:interno(u) ? 0 : e.arquivos.filter(a => !a.pub).length, avisados:e.para.map(nomeDe)})) : [];
+    arquivos:e.arquivos.filter(a => ve(u, a)), ocultos:e.arquivos.filter(a => !ve(u, a)).length, avisados:e.para.map(nomeDe)})) : [];
   let arq = null;
-  if(noFluxo && f.pasta && interno(u)){
+  const vCtr = noFluxo && f.pasta && (u.perfil === 'Admin' || ctrU(u)) && VENDIDO.indexOf(sit) >= 0;
+  if(noFluxo && f.pasta && (interno(u) || vCtr)){
     try{ const p = DriveApp.getFolderById(f.pasta);
-      arq = {link:p.getUrl(), caminho:caminhoPasta(p), trabalho:listarPasta(subDe(p, 'trabalho')), liberado:listarPasta(subDe(p, 'liberado')), envioEm:f.envioEm || ''};
+      arq = interno(u) ? {link:p.getUrl(), caminho:caminhoPasta(p), trabalho:listarPasta(subDe(p, 'trabalho')), liberado:listarPasta(subDe(p, 'liberado')), envioEm:f.envioEm || ''} : {};
+      if(vCtr){ const c = subDe(p, 'contrato');                                  // v11: pedido + minutas do contrato
+        const L = x => listarPasta(x).map(a => { if(!interno(u)) delete a.url; return a; });   // Contratos não tem acesso ao Drive: baixa pelo app
+        arq.contrato = {pedido:L(subDe(c, 'Pedido')), minutas:L(subDe(c, 'Minutas')), versao:f.contrato || 0}; }
     }catch(e){ arq = {erro:'Pasta do projeto não encontrada no Drive'}; }
   }
   const item = noFluxo ? itemFluxo(l, f, s, u) : {numero:l.numero, rev:l.rev, cliente:l.cliente, propriedade:l.propriedade, municipio:l.municipio, area:l.area,
@@ -794,16 +835,16 @@ function fluxoAcao(u, p){
         f = f || {numero:numero}; f.entrou = agora(); pastaProj(f, l); salvarFluxo(f);
         ev = evento(l, f, u, 'envio', texto || 'Protocolo colocado no fluxo de projetos', [], proj(), 'Enviado à engenharia'); break;
       case 'mensagem': {
-        const arq = anexos(p, u, pastaProj(f, l));
+        const arq = anexos(p, u, pastaProj(f, l), sit);
         if(!texto && !arq.length) throw new Error('Escreva a mensagem ou anexe um arquivo');
         ev = evento(l, f, u, 'msg', texto, arq, participantes(l, f, sit), ''); break; }
       case 'assumir': {
         const antes = f.projetista; f.projetista = u.codigo; f.alerta = ''; salvarFluxo(f);
         ev = evento(l, f, u, 'assumir', texto || (u.nome + ' assumiu o orçamento'), [], [l.codigo, antes], 'Em orçamento'); break; }
       case 'pedirInfo':
-        precisa(); ev = evento(l, f, u, 'pedido', texto, anexos(p, u, pastaProj(f, l)), [l.codigo], 'Pendência com consultor'); break;
+        precisa(); ev = evento(l, f, u, 'pedido', texto, anexos(p, u, pastaProj(f, l), sit), [l.codigo], 'Pendência com consultor'); break;
       case 'responder':
-        precisa(); ev = evento(l, f, u, 'resposta', texto, anexos(p, u, pastaProj(f, l)), proj(), 'Em orçamento'); break;
+        precisa(); ev = evento(l, f, u, 'resposta', texto, anexos(p, u, pastaProj(f, l), sit), proj(), 'Em orçamento'); break;
       case 'enviarValidacao': {
         const p0 = pastaProj(f, l), sel = arquivosDe(p.arquivos, subDe(p0, 'trabalho'), false);
         if(!sel.length) throw new Error('Escolha os arquivos da pasta 02 Trabalho que vão para a validação');
@@ -824,7 +865,7 @@ function fluxoAcao(u, p){
           if(!pdfs.length) throw new Error('Escolha ao menos um PDF da pasta 04 Liberado para liberar ao consultor');
           pdfs.forEach(a => { if(!/\.pdf$/i.test(a.nome)) throw new Error('Só PDF pode ser liberado ao consultor: ' + a.nome); });
           lista = pdfs.concat(cop); txt = 'Orçamento V' + v + ' aprovado e liberado ao consultor' + (texto ? '\n' + texto : '');
-        } else { lista = anexos(p, u, p0).concat(cop); txt = texto; }
+        } else { lista = anexos(p, u, p0, sit).concat(cop); txt = texto; }
         if(alt.length) txt += '\nAlterado(s) na validação: ' + alt.map(a => a.nome).join(', ');
         f.alerta = ''; salvarFluxo(f);
         ev = tipo === 'aprovar' ? evento(l, f, u, 'aprovado', txt, lista, [l.codigo].concat(proj()), 'Liberado ao consultor')
@@ -834,6 +875,34 @@ function fluxoAcao(u, p){
       case 'resultado': {
         const r = String(p.resultado || ''); if(['Venda fechada','Perdido'].indexOf(r) < 0) throw new Error('Resultado inválido');
         ev = evento(l, f, u, 'situacao', texto, [], adm().concat(proj(), [l.codigo]), r); break; }
+      case 'enviarPedido': {                                                     // v11: pedido do cliente → cópia p/ contratos e gerente
+        const arq = arqContrato(p, pastaProj(f, l), 'Pedido').map(a => { a.pub = true; return a; });
+        if(!arq.length) throw new Error('Anexe o pedido (PDF ou foto)');
+        arq.forEach(a => { if(!/\.(pdf|jpe?g|png|gif|webp|heic|heif)$/i.test(a.nome)) throw new Error('O pedido precisa ser PDF ou imagem: ' + a.nome); });
+        f.alerta = ''; salvarFluxo(f);
+        ev = evento(l, f, u, 'pedidoVenda', 'Pedido de venda anexado — cópia para o contrato' + (texto ? '\n' + texto : ''), arq, contratos().concat(adm()), 'Pedido para contrato'); break; }
+      case 'enviarContrato': {
+        const p0 = pastaProj(f, l), sel = arqContrato(p, p0, 'Minutas');
+        if(!sel.length) throw new Error('Escolha ou envie o arquivo do contrato');
+        f.contrato = (f.contrato || 0) + 1;
+        const dest = subDe(subDe(subDe(p0, 'contrato'), 'Versões'), 'C' + f.contrato);
+        const cop = sel.map(a => { const c = copiar(a.id, dest, numero + ' Contrato C' + f.contrato + ' - '); c.ctr = true; return c; });   // cópia CONGELADA
+        f.alerta = ''; salvarFluxo(f);
+        ev = evento(l, f, u, 'contrato', 'Contrato C' + f.contrato + ' enviado para validação (' + cop.length + ' arquivo' + (cop.length > 1 ? 's' : '') + ')' + (texto ? '\n' + texto : ''),
+          cop, adm(), 'Contrato em validação'); break; }
+      case 'aprovarContrato': case 'devolverContrato': {
+        if(tipo === 'devolverContrato') precisa();
+        const arq = arqContrato(p, pastaProj(f, l)), v = f.contrato || 1;
+        f.alerta = ''; salvarFluxo(f);
+        ev = tipo === 'aprovarContrato'
+          ? evento(l, f, u, 'contratoOk', 'Contrato C' + v + ' validado pelo gerente' + (texto ? '\n' + texto : ''), arq, contratos(), 'Contrato validado')
+          : evento(l, f, u, 'contratoDevolvido', texto, arq, contratos(), 'Ajustes no contrato');
+        break; }
+      case 'concluirContrato': {
+        const arq = arqContrato(p, pastaProj(f, l));
+        f.alerta = ''; salvarFluxo(f);
+        ev = evento(l, f, u, 'assinado', texto || 'Contrato assinado', arq, adm().concat(contratos(), [l.codigo]), 'Contrato assinado'); break; }
+      case 'contrato': throw new Error('Use o envio de arquivo');
       case 'cancelar': ev = evento(l, f, u, 'situacao', texto, [], participantes(l, f, sit).concat(adm()), 'Cancelado'); break;
       case 'reabrir': ev = evento(l, f, u, 'situacao', texto || 'Reaberto pelo gerente', [], proj().concat([l.codigo]), f.projetista ? 'Em orçamento' : 'Enviado à engenharia'); break;
       case 'trabalho': throw new Error('Use o envio de arquivo');
@@ -865,7 +934,8 @@ function upload(u, p){
   const l = ultimas()[numero]; if(!l) throw new Error('Protocolo ' + numero + ' não encontrado');
   if(!podeVer(u, l)) throw new Error('Este protocolo pertence a outro consultor');
   const adm = u.perfil === 'Admin';
-  const pode = {consultor: l.codigo === u.codigo || adm, mensagens: true, trabalho: interno(u), interno: interno(u), liberado: adm}[dest];
+  const pode = {consultor: l.codigo === u.codigo || adm, mensagens: true, trabalho: interno(u), interno: interno(u), liberado: adm,
+    pedido: l.codigo === u.codigo || adm, contrato: ctrU(u) || adm, ctranexo: ctrU(u) || adm}[dest];          // v11: 06 Contrato
   if(!pode) throw new Error('Você não pode enviar arquivos para esta pasta');
   const nome = String(p.nome || '').replace(/[\\\/:*?"<>|]+/g, '-').replace(/^\.+/, '').trim().slice(0, 150);
   if(!nome) throw new Error('Arquivo sem nome');
@@ -880,8 +950,9 @@ function upload(u, p){
     f = f || {numero:numero};
     pasta = pastaProj(f, l);
   } finally { lock.releaseLock(); }
-  const alvo = dest === 'interno' ? subDe(subDe(pasta, 'versoes'), 'Anexos internos') : subDe(pasta, dest);
-  if(dest === 'trabalho' || dest === 'liberado' || dest === 'consultor'){ const it = alvo.getFilesByName(nome); while(it.hasNext()) it.next().setTrashed(true); }   // substitui (o antigo vai p/ a lixeira)
+  const SUB_CTR = {pedido:'Pedido', contrato:'Minutas', ctranexo:'Anexos'};
+  const alvo = dest === 'interno' ? subDe(subDe(pasta, 'versoes'), 'Anexos internos') : SUB_CTR[dest] ? subDe(subDe(pasta, 'contrato'), SUB_CTR[dest]) : subDe(pasta, dest);
+  if(dest === 'trabalho' || dest === 'liberado' || dest === 'consultor' || dest === 'contrato' || dest === 'pedido'){ const it = alvo.getFilesByName(nome); while(it.hasNext()) it.next().setTrashed(true); }   // substitui (o antigo vai p/ a lixeira)
   const a = alvo.createFile(Utilities.newBlob(bytes, String(p.mime || '') || 'application/octet-stream', nome));
   return {ok:true, arquivo:{id:a.getId(), nome:a.getName(), tam:bytes.length, url:a.getUrl()}};
 }
@@ -893,7 +964,11 @@ function baixarArq(u, p){
   const f = fluxos()[numero]; if(!f || !f.pasta) throw new Error('Protocolo sem pasta de projeto');
   const a = DriveApp.getFileById(id);
   if(!pertence(a, f.pasta)) throw new Error('Arquivo não pertence a este protocolo');
-  if(!interno(u) && !eventos(numero).some(e => e.arquivos.some(x => x.id === id && x.pub))) throw new Error('Arquivo interno da engenharia');
+  const evOk = eventos(numero).some(e => e.arquivos.some(x => x.id === id && ve(u, x)));   // v11: contrato só Admin/Contratos
+  if(u.perfil !== 'Admin' && !evOk){
+    const naCtr = pertence(a, subDe(DriveApp.getFolderById(f.pasta), 'contrato').getId());
+    if(ctrU(u) ? !naCtr : (!interno(u) || naCtr)) throw new Error(naCtr ? 'Arquivo do contrato (só gerente e contratos)' : 'Arquivo interno da engenharia');
+  }
   if(a.getSize() > 35 * 1024 * 1024) throw new Error('Arquivo grande demais para baixar pelo app — abra pela pasta do Drive');
   const b = a.getBlob();
   return {ok:true, nome:a.getName(), mime:b.getContentType() || 'application/octet-stream', b64:Utilities.base64Encode(b.getBytes())};
@@ -910,7 +985,7 @@ function alertasDiarios(){
   const F = fluxos(), st = situacoes(), L = ultimas(), SIS = {codigo:'', nome:'Alerta automático'}; let n = 0;
   Object.keys(F).forEach(k => {
     const f = F[k], s = st[k], l = L[k];
-    if(!f.entrou || !s || !l || ATIVOS.indexOf(s.status) < 0) return;
+    if(!f.entrou || !s || !l || ANDANDO.indexOf(s.status) < 0) return;
     const d = diasUteis(s.em); if(d < 3) return;
     if(f.alerta && f.alerta > s.em && diasUteis(f.alerta) < 3) return;          // já avisou nesta etapa há menos de 3 dias úteis
     const q = comQuem(s.status, f, l), quem = rotuloQuem(q);
