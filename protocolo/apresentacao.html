@@ -99,6 +99,7 @@ body.video #ctl{display:none}
 #ctl{display:flex;align-items:center;gap:10px;width:min(1280px,96vw);color:#cfe3f0;font-size:13px;user-select:none}
 #ctl button,#ctl a{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer;text-decoration:none;white-space:nowrap}
 #ctl button:hover,#ctl a:hover{background:rgba(255,255,255,.2)}
+#ctl #bSom.on{background:#2e7d32;border-color:#66bb6a}
 #caps{flex:1;display:flex;gap:4px}
 #caps div{flex:1;height:8px;border-radius:4px;background:rgba(255,255,255,.18);cursor:pointer;position:relative;overflow:hidden}
 #caps div i{position:absolute;inset:0;background:#4fc3f7;transform-origin:left;transform:scaleX(0)}
@@ -321,7 +322,9 @@ body.video #ctl{display:none}
   <button id="bProx" title="Próxima (→)">&#9654;</button>
   <div id="caps"></div>
   <span id="nome"></span>
+  <button id="bSom" title="Ligar / desligar a música (M)">&#128263; Som</button>
   <button id="bTela" title="Tela cheia (F)">&#9974;</button>
+  <audio id="trilha" src="apresentacao-trilha.m4a" preload="auto"></audio>
   <a href="protocolo.html">Abrir o app &rsaquo;</a>
 </div>
 </div>
@@ -347,6 +350,21 @@ function ir(i){
   nome.textContent=(i+1)+'/'+cenas.length+' · '+cenas[i].dataset.n;
   cenas[i].style.animationPlayState='';
   pausarAnim(!tocando);
+  sincSom();
+}
+/* música (trilha original, alinhada às cenas): começa desligada — o navegador só toca depois de um clique */
+const trilha=document.getElementById('trilha'), bSom=document.getElementById('bSom');
+const inicioCena=cenas.map((s,i)=>cenas.slice(0,i).reduce((a,c)=>a+parseFloat(c.dataset.t),0));
+let somLig=false;
+function sincSom(){
+  if(!somLig || atual<0) return;
+  const el=tocando ? (performance.now()-ini) : decorrido;
+  try{ trilha.currentTime=inicioCena[atual]+Math.max(0,el)/1000; }catch(e){}
+  if(tocando) trilha.play().catch(()=>{}); else trilha.pause();
+}
+function alternarSom(){
+  somLig=!somLig; bSom.innerHTML=somLig?'&#128266; Som':'&#128263; Som'; bSom.classList.toggle('on', somLig);
+  if(somLig) sincSom(); else trilha.pause();
 }
 function pausarAnim(p){ cenas[atual].querySelectorAll('*').forEach(e=>e.style.animationPlayState=p?'paused':''); }
 function alternar(){
@@ -354,6 +372,7 @@ function alternar(){
   if(tocando){ ini=performance.now()-decorrido; } else { decorrido=performance.now()-ini; }
   pausarAnim(!tocando);
   bPlay.innerHTML=tocando?'&#10074;&#10074;':'&#9654;';
+  sincSom();
 }
 function loop(t){
   if(tocando && atual>=0){
@@ -371,7 +390,7 @@ function escala(){
   st.style.margin=((720*s-720)/2)+'px '+((1280*s-1280)/2)+'px';
 }
 addEventListener('resize',escala); escala();
-bPlay.onclick=alternar;
+bPlay.onclick=alternar; bSom.onclick=alternarSom; if(VIDEO) bSom.style.display='none';
 document.getElementById('bAnt').onclick=()=>ir(atual-1);
 document.getElementById('bProx').onclick=()=>ir(atual+1);
 document.getElementById('bTela').onclick=()=>{ document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{}); };
@@ -380,6 +399,7 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='ArrowRight') ir(atual+1);
   else if(e.key==='ArrowLeft') ir(atual-1);
   else if(e.key==='f'||e.key==='F') document.getElementById('bTela').click();
+  else if(e.key==='m'||e.key==='M') alternarSom();
 });
 // espera as imagens antes de começar (para não aparecer tela vazia)
 Promise.all([...document.images].map(im=>im.complete?1:new Promise(r=>{im.onload=im.onerror=r;}))).then(()=>{ ir(0); requestAnimationFrame(loop); window.PRONTO=true; });

@@ -162,7 +162,7 @@ main{flex:1;min-height:0;position:relative}
 #nomLeg .ls{width:30px;display:flex;justify-content:center;flex-shrink:0}
 /* ---------- Antetela · Gestão · Arquivos (v1.16) ---------- */
 .vista{display:none;flex:1;min-height:0;overflow:auto;padding:22px 16px 30px}
-body[data-v="home"] #home, body[data-v="gestao"] #vGestao, body[data-v="arq"] #vArq, body[data-v="usu"] #vUsu{display:block}
+body[data-v="home"] #home, body[data-v="gestao"] #vGestao, body[data-v="ghub"] #vGHub, body[data-v="arq"] #vArq, body[data-v="usu"] #vUsu{display:block}
 body:not([data-v="app"]) nav.tabs, body:not([data-v="app"]) main, body:not([data-v="app"]) header .soApp, body:not([data-v="app"]) header .numtag{display:none!important}
 body[data-v="home"] #btnHome{display:none}
 #home{background:linear-gradient(180deg,#eaf3f9 0,#f2f5f8 260px)}
@@ -547,6 +547,7 @@ body[data-v="notas"] #vNotas{display:block}
   <p class="hfoot">Acesso de Gestão/Admin: definido pelo perfil de cada um em <b>Usuários</b> (Consultor · Projetista · Gestor · Admin), com o mesmo PIN do consultor.</p>
 </div></section>
 <div id="toast" role="status" aria-live="polite"></div>
+<section class="vista" id="vGHub"></section>
 <section class="vista" id="vGestao"></section>
 <section class="vista" id="vArq"></section>
 <section class="vista" id="vUsu"></section>
@@ -719,8 +720,9 @@ body[data-v="notas"] #vNotas{display:block}
                     depois "Bom dia, Fulano" + projetos aguardando; "Quem está usando?" se o aparelho tem mais de um usuário
    v1.35 2026-12-29 tela inicial mais leve: Usuários, Gerenciar Arquivos e Modo Ensaio foram para dentro da Gestão
    v1.36 2026-12-29 PROSPECÇÃO (script v14): funil de vendas do consultor (etapas, temperatura, valor, próximo contato, histórico),
-                    vira protocolo com um clique e passa a seguir a situação do orçamento; Gestão ganha o funil comercial */
-const APP_VERSION = 'v1.36';
+                    vira protocolo com um clique e passa a seguir a situação do orçamento; Gestão ganha o funil comercial
+   v1.37 2026-12-29 Gestão abre em cartões (Painel de Gestão, Usuários, Gerenciar Arquivos, Modo Ensaio); apresentação com trilha sonora */
+const APP_VERSION = 'v1.37';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -2406,21 +2408,28 @@ function hNovo(){
 function hModificar(){
   if(PLANILHA_URL) meusProtocolos(); else $('fileAbrir').click();
 }
-async function hGestao(){ if(await loginAdm(['Gestor','Admin'])){ irPara('gestao'); renderGestao(); } }
-/* v1.35: Usuários, Gerenciar Arquivos e Modo Ensaio ficam dentro da Gestão (tela inicial mais leve) */
-function ferramentasGestao(){
-  const adm=ADM?.perfil==='Admin', ens=window.ENSAIO || (adm && !SIM && admLocal());
-  const t=(id,ic,bg,tit,txt,lock)=>`<button class="gtool" id="${id}"><span class="hic" style="background:${bg}">${ic}</span><span><b>${tit}${lock?`<span class="lock">&#128274; ${lock}</span>`:''}</b><small>${txt}</small></span></button>`;
-  return `<div class="gtools">
-    ${t('gtUsu','&#128100;','#e0f2f1','Usuários','Cadastrar, trocar o PIN, mudar o perfil ou desativar quem saiu.')}
-    ${adm?t('gtArq','&#128193;','#f3e5f5','Gerenciar Arquivos','Todos os protocolos e revisões: abrir, baixar, ver no Drive e marcar a situação.','Admin'):''}
-    ${ens?t('gtEns','&#129514;','#fff3cd', window.ENSAIO?'Sair do Modo Ensaio':'Modo Ensaio', window.ENSAIO?'Voltar ao app de verdade (o ensaio fica guardado neste aparelho).':'Treinar com clientes fictícios em todas as etapas — nada vai para a planilha real.','Admin'):''}
-  </div>`;
-}
-function ligarFerramentasGestao(){
-  if($('gtUsu')) $('gtUsu').onclick=()=>hUsuarios();
-  if($('gtArq')) $('gtArq').onclick=()=>hArquivos();
-  if($('gtEns')) $('gtEns').onclick=()=>{ location.href=location.pathname+(window.ENSAIO?'':'?ensaio'); };
+async function hGestao(){ if(await loginAdm(['Gestor','Admin'])){ irPara('ghub'); renderGHub(); } }
+const irGHub = () => { irPara('ghub'); renderGHub(); };
+/* v1.37: a Gestão abre numa tela de cartões (Painel, Usuários, Arquivos, Ensaio) — cada um só abre ao clicar */
+function renderGHub(){
+  if(!ADM) return irPara('home');
+  const adm=ADM.perfil==='Admin', ens=window.ENSAIO || (adm && !SIM && admLocal());
+  let resumo='';
+  try{ const P=protocolosDoPainel(), and=P.filter(p=>!ST_FINAL.includes(p.status)).length, pr=(PAINEL?.prosp||[]).filter(prAtivo);
+    resumo=`${P.length} protocolo(s) · ${and} em andamento${pr.length?` · ${pr.length} cliente(s) na prospecção`:''}`; }catch(e){}
+  const c=(h,ic,bg,tit,txt,lock)=>`<button class="hcard" data-g="${h}"><span class="hic" style="background:${bg}">${ic}</span><b>${tit}</b><small>${txt}</small>${lock?`<span class="lock">&#128274; ${lock}</span>`:''}</button>`;
+  $('vGHub').innerHTML=`<div class="vwrap" style="max-width:1100px">
+    <div class="vtop"><h2>&#128202; Gestão</h2><span class="vsub">${esc(ADM.nome)} · ${esc(ROT_PERFIL[ADM.perfil]||ADM.perfil)}${resumo?' · '+esc(resumo):''}</span><span class="sp"></span>
+      <button class="btn sec" id="ghSair">Sair</button></div>
+    <div class="hgrid">
+      ${c('painel','&#128202;','#e8f5e9','Painel de Gestão','Indicadores e gráficos por mês, consultor, situação e município; funil comercial; planilha de projetos com filtros, relatório em PDF e CSV.')}
+      ${c('usu','&#128100;','#e0f2f1','Usuários','Cadastrar novo usuário, trocar o PIN, mudar o perfil ou desativar quem saiu.', 'Gestor ou Admin')}
+      ${adm?c('arq','&#128193;','#f3e5f5','Gerenciar Arquivos','Todos os protocolos e revisões de todos os consultores: abrir, baixar, ver no Drive e marcar a situação.','Admin'):''}
+      ${ens?c('ens','&#129514;','#fff3cd', window.ENSAIO?'Sair do Modo Ensaio':'Modo Ensaio', window.ENSAIO?'Voltar ao app de verdade (o ensaio fica guardado neste aparelho).':'Treinar com clientes fictícios em todas as etapas, trocando de usuário — nada vai para a planilha real.','Admin'):''}
+    </div></div>`;
+  $('ghSair').onclick=()=>sairAdm();
+  $('vGHub').querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>({painel:()=>{ irPara('gestao'); renderGestao(); }, usu:hUsuarios, arq:hArquivos,
+    ens:()=>{ location.href=location.pathname+(window.ENSAIO?'':'?ensaio'); }})[b.dataset.g]());
 }
 async function hArquivos(){ if(await loginAdm(['Admin'])){ irPara('arq'); renderArquivos(); } }
 
@@ -2474,7 +2483,7 @@ async function carregarPainel(){
 function receberPainel(j){ PAINEL=j; PAINEL.status=j.status||STATUS_PAD; }
 async function atualizarPainel(btn){
   const t=btn?.textContent; if(btn){ btn.disabled=true; btn.textContent='Atualizando…'; }
-  try{ await carregarPainel(); ({gestao:renderGestao, arq:renderArquivos, usu:renderUsuarios, tab:renderTabela})[document.body.dataset.v]?.(); }
+  try{ await carregarPainel(); ({gestao:renderGestao, ghub:renderGHub, arq:renderArquivos, usu:renderUsuarios, tab:renderTabela})[document.body.dataset.v]?.(); }
   catch(e){ alert('Não foi possível atualizar: '+e.message); }
   if(btn){ btn.disabled=false; btn.textContent=t; }
 }
@@ -2555,10 +2564,9 @@ function renderGestao(){
   const stC=contar(L,'status'), mun=Object.entries(contar(L,'municipio')).sort((a,b)=>b[1]-a[1]).slice(0,8);
   const mini=(ch)=>barrasHTML(Object.entries(contar(L,ch)).sort((a,b)=>b[1]-a[1]).slice(0,6), v=>String(v));
   $('vGestao').innerHTML=`<div class="vwrap">
-    <div class="vtop"><h2>&#128202; Gestão</h2><span class="vsub">${esc(per.rot)} · ${esc(ADM.nome)} (${esc(ADM.perfil)})</span><span class="sp"></span>
+    <div class="vtop"><button class="btn sec" id="gVolta" title="Voltar aos cartões da Gestão">&larr; Gestão</button><h2>&#128202; Painel de Gestão</h2><span class="vsub">${esc(per.rot)} · ${esc(ADM.nome)} (${esc(ADM.perfil)})</span><span class="sp"></span>
       <button class="btn pri" id="gTab">&#128203; Planilha de projetos</button><button class="btn sec" id="gAtu">&#8635; Atualizar</button><button class="btn sec" id="gCsv">&#11015; Planilha (CSV)</button><button class="btn pri" id="gPdf">&#128196; Relatório PDF</button>
       <button class="btn sec" id="gSair">Sair</button></div>
-    ${ferramentasGestao()}
     <div class="filtros"><select id="gPer">${OP_PER(G.per)}</select><select id="gCons">${opcoesConsultores(G.cons)}</select>
       <select id="gTipo"><option value="">Todos os tipos</option>${tipos.map(t=>`<option${t===G.tipo?' selected':''}>${esc(t)}</option>`).join('')}</select>
       <span class="dica" style="margin:0;align-self:center">Contagem pela data do 1º envio de cada protocolo.</span></div>
@@ -2592,7 +2600,7 @@ function renderGestao(){
   $('gAtu').onclick=e=>atualizarPainel(e.target); $('gSair').onclick=()=>sairAdm();
   $('gCsv').onclick=()=>baixarCSV(L, 'Protocolos - '+per.rot);
   $('gPdf').onclick=()=>relatorioPDF(L, K, per, porCons, stC, mun).catch(e=>alert('Erro ao gerar o relatório: '+e.message));
-  ligarFerramentasGestao();
+  $('gVolta').onclick=irGHub;
   ligarTips($('vGestao'));
 }
 /* dica flutuante dos gráficos */
@@ -2673,7 +2681,7 @@ function renderArquivos(){
   let tq; $('aQ').oninput=e=>{ clearTimeout(tq); tq=setTimeout(()=>{ A.q=e.target.value; A.lim=100; renderArquivos(); const i=$('aQ'); i.focus(); i.setSelectionRange(i.value.length,i.value.length); },250); };
   $('aCons').onchange=e=>{ A.cons=e.target.value; renderArquivos(); }; $('aSt').onchange=e=>{ A.st=e.target.value; renderArquivos(); }; $('aPer').onchange=e=>{ A.per=e.target.value; renderArquivos(); };
   $('aTab').onclick=()=>{ irPara('tab'); renderTabela(); };
-  $('aAtu').onclick=e=>atualizarPainel(e.target); $('aSair').onclick=()=>sairAdm(); $('aGes').onclick=()=>{ irPara('gestao'); renderGestao(); };
+  $('aAtu').onclick=e=>atualizarPainel(e.target); $('aSair').onclick=()=>sairAdm(); $('aGes').onclick=irGHub;
   $('aCsv').onclick=()=>baixarCSV(L, 'Arquivos de protocolos - '+hoje()); if($('aMais')) $('aMais').onclick=()=>{ A.lim+=100; renderArquivos(); };
   document.querySelectorAll('#vArq [data-a]').forEach(b=>b.onclick=()=>acaoArq(b));
 }
@@ -2826,7 +2834,7 @@ function renderTabela(){
   const stC=contar(TBD.filter(p=>tbPassa(p,'status')),'status'), tot=Object.values(stC).reduce((a,b)=>a+b,0);
   const us=Object.keys(TB.visoes||{});
   $('vTab').innerHTML=`<div class="vtop"><h2>&#128203; Planilha de projetos</h2><span class="vsub">${TBD.length} projeto(s) · ${esc(ADM.nome)} (${esc(ADM.perfil)})</span><span class="sp"></span>
-      <button class="btn sec" id="tAtu">&#8635; Atualizar</button><button class="btn sec" id="tGes">&#128202; Gestão</button>${ADM.perfil==='Admin'?'<button class="btn sec" id="tArq">&#128193; Arquivos</button>':''}<button class="btn sec" id="tSair">Sair</button></div>
+      <button class="btn sec" id="tAtu">&#8635; Atualizar</button><button class="btn sec" id="tGes">&#128202; Painel</button>${ADM.perfil==='Admin'?'<button class="btn sec" id="tArq">&#128193; Arquivos</button>':''}<button class="btn sec" id="tSair">Sair</button></div>
     <div class="filtros tgBar">
       <input id="tQ" placeholder="Buscar em tudo (número, cliente, propriedade, município, observação…)" value="${esc(TB.q)}">
       <select id="tPer" title="Período pela data do 1º envio">${OP_PER(TB.per)}</select>
@@ -3059,7 +3067,7 @@ function renderUsuarios(){
       Antes, uma <b>cópia da planilha</b> vai para a pasta Backups, e os arquivos vão para a <b>lixeira do Drive</b> (recuperáveis por 30 dias).
       <b>Continuam:</b> usuários, PINs e os aparelhos com notificação ativada.</p>
       <button class="btn perigo" id="uZerar">Zerar banco de dados…</button></div>` : ''}</div>`;
-  $('uAtu').onclick=e=>atualizarPainel(e.target); $('uSair').onclick=()=>sairAdm(); $('uGes').onclick=()=>{ irPara('gestao'); renderGestao(); };
+  $('uAtu').onclick=e=>atualizarPainel(e.target); $('uSair').onclick=()=>sairAdm(); $('uGes').onclick=irGHub;
   if($('uZerar')) $('uZerar').onclick=zerarBanco;
   if($('uFechar')) $('uFechar').onclick=()=>{ U.novo=null; renderUsuarios(); };
   if($('uMsg')) $('uMsg').onclick=async e=>{ const m=msgBoasVindas(U.novo);
