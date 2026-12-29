@@ -9,6 +9,19 @@ const ATIVO = /[?&]ensaio\b/.test(location.search);
 window.ENSAIO = ATIVO;
 if(!ATIVO) return;
 
+/* v1.32: o modo ensaio é só do Admin — abre apenas num aparelho onde o Admin já entrou no app de verdade */
+{ let adm=false;
+  try{
+    const ls=window.localStorage, cons=JSON.parse(ls.getItem('protocolo_bi_consultores')||'[]');
+    const ehAdm=c=>!!c && cons.some(x=>x.codigo===c && x.perfil==='Admin'), cods=[ls.getItem('protocolo_bi_eu')];
+    try{ const a=JSON.parse(sessionStorage.getItem('protocolo_bi_adm')||'null'); if(a) cods.push(a.codigo); }catch(e){}
+    try{ const s=JSON.parse(ls.getItem('protocolo_bi_sim')||'null'); if(s) cods.push(s.adm); }catch(e){}
+    for(let i=0;i<ls.length;i++){ const k=ls.key(i); if(k && k.indexOf('protocolo_bi_pin_')===0 && ls.getItem(k)) cods.push(k.slice(17)); }
+    adm=cods.some(ehAdm);
+  }catch(e){}
+  if(!adm){ window.ENSAIO=false; alert('O Modo Ensaio é restrito ao administrador.'); location.replace(location.pathname); return; }
+}
+
 /* ---------- 1. armazenamento separado: tudo do ensaio ganha o prefixo ENSAIO_ (não mistura com o uso real) ---------- */
 const PRE = 'ENSAIO_', SP = Storage.prototype, _g = SP.getItem, _s = SP.setItem, _r = SP.removeItem, _k = SP.key;
 SP.getItem = function(k){ return _g.call(this, PRE + k); };
@@ -63,7 +76,7 @@ function blob(bytes, type, name){ const b = {bytes:u8de(bytes), type:type || 'ap
     getContentType:() => b.type, getName:() => b.name, setName(n){ b.name = n; return this; }}; }
 function sheet(nome){ const rows = E.abas[nome]; const get = (r, c) => (rows[r - 1] && rows[r - 1][c - 1] != null) ? rows[r - 1][c - 1] : '';
   const sh = {getLastRow:() => rows.length, getLastColumn:() => Math.max(0, ...rows.map(r => r.length)), getName:() => nome,
-    appendRow:r => { rows.push(r.map(v => String(v))); }, setFrozenRows(){}, deleteRow:r => { rows.splice(r - 1, 1); },
+    appendRow:r => { rows.push(r.map(v => String(v))); }, setFrozenRows(){}, deleteRow:r => { rows.splice(r - 1, 1); }, deleteRows:(r, n) => { rows.splice(r - 1, n); }, getMaxColumns:() => 26, hideSheet(){},
     getRange(a, b, c, d){ if(typeof a === 'string') return {setNumberFormat(){ return this; }, setDataValidation(){ return this; }}; c = c || 1; d = d || 1;
       const R = {getDisplayValue:() => String(get(a, b)), getValue:() => get(a, b),
         setValue(v){ while(rows.length < a) rows.push([]); rows[a - 1][b - 1] = String(v); return R; },
@@ -100,7 +113,7 @@ function servicos(){
   return {
     SpreadsheetApp:{getActive:() => ss, flush(){}, newDataValidation:() => { const v = {requireValueInList:() => v, setAllowInvalid:() => v, build:() => ({})}; return v; }},
     DriveApp:{getFileById:id => arq(id), getFolderById:id => pasta(id), getRootFolder:() => pasta(E.raiz)},
-    PropertiesService:{getScriptProperties:() => ({getProperty:k => E.props[k] || null, setProperty:(k, v) => { E.props[k] = String(v); }, setProperties:o => { Object.assign(E.props, o); }})},
+    PropertiesService:{getScriptProperties:() => ({getProperty:k => E.props[k] || null, setProperty:(k, v) => { E.props[k] = String(v); }, setProperties:o => { Object.assign(E.props, o); }, deleteProperty:k => { delete E.props[k]; }})},
     ScriptApp:{getProjectTriggers:() => [], deleteTrigger(){}, WeekDay:{MONDAY:'MON'},
       newTrigger:() => { const c = {timeBased:() => c, everyWeeks:() => c, everyDays:() => c, onWeekDay:() => c, atHour:() => c, create(){}}; return c; }},
     LockService:{getScriptLock:() => ({waitLock(){}, releaseLock(){}})}, Session:{getScriptTimeZone:() => 'America/Sao_Paulo'},

@@ -50,6 +50,13 @@
  *    ou, com tudo enviado, "Material enviado" (confirmação para o gerente e o consultor).
  *    Aba Fluxo ganhou as colunas J "Expedição (versão)" e K "Expedição (checklist)".
  *    Ao atualizar para a v12: cole o script, publique nova versão (não precisa executar "configurar").
+ *  - (v13) BLOCO DE NOTAS pessoal: aba "Notas" (oculta) — cada usuário só lê/grava as próprias notas pelo app.
+ *    VER COMO (só Admin): o Admin usa o app como se fosse outro usuário (para testar o fluxo) — as ações são gravadas
+ *    em nome desse usuário, mas NENHUMA notificação é enviada ao celular dos outros; o bloco de notas, o PIN e as
+ *    notificações do usuário simulado ficam bloqueados. ZERAR (só Admin, digitando ZERAR): faz uma cópia da planilha
+ *    em Backups ("antes de zerar"), apaga protocolos, andamento, fluxo e linha do tempo, e manda para a LIXEIRA do Drive
+ *    os arquivos de "Dados" e as pastas de "Projetos" (dá para recuperar por 30 dias). Usuários e aparelhos ficam.
+ *    Ao atualizar para a v13: cole o script, publique nova versão (não precisa executar "configurar").
  *
  * ARMAZENAMENTO (v2):
  *  - A planilha guarda só o ÍNDICE (uma linha leve por revisão) → continua rápida com o passar dos anos.
@@ -101,6 +108,9 @@ const PUSH_SUB = 'https://jpbolsairriga-lgtm.github.io/adutora/protocolo/';   //
 const ABA_F = 'Fluxo', ABA_T = 'Linha do tempo';
 const CAB_F = ['Número','Projetista','Pasta (ID)','Versão','Enviado p/ validação em','Alerta em','Pasta (link)','Entrou no fluxo em','Contrato (versão)','Expedição (versão)','Expedição (checklist)'];
 const CAB_T = ['Número','Em','Código','Nome','Tipo','Texto','Arquivos','Avisados','Situação'];
+const ABA_NT = 'Notas';                                                                         // v13: bloco de notas pessoal
+const CAB_NT = ['ID','Código','Criada em','Atualizada em','Título','Texto','Protocolo','Fixada','Cor'];
+const MAX_NOTAS = 500, MAX_TXT_NOTA = 40000;
 const SUBS = {consultor:'01 Consultor', trabalho:'02 Trabalho', versoes:'03 Versões', liberado:'04 Liberado', mensagens:'05 Mensagens', contrato:'06 Contrato', executivo:'07 Executivo'};
 const MAX_UP = 25 * 1024 * 1024;                 // 25 MB por arquivo enviado pelo app (o Apps Script aceita ~50 MB por chamada)
 
@@ -168,6 +178,7 @@ function garantirAbas(){
     if(!f){ f = ss.insertSheet(ABA_F); f.getRange('A:K').setNumberFormat('@'); f.appendRow(CAB_F); f.setFrozenRows(1); }
     else if(f.getRange(1, 11).getDisplayValue() !== CAB_F[10]){ f.getRange(1, 9, 1, 3).setValues([CAB_F.slice(8)]); f.getRange('I:K').setNumberFormat('@'); } }   // v11/v12
   if(!ss.getSheetByName(ABA_T)){ const t = ss.insertSheet(ABA_T); t.getRange('A:I').setNumberFormat('@'); t.appendRow(CAB_T); t.setFrozenRows(1); }
+  if(!ss.getSheetByName(ABA_NT)){ const t = ss.insertSheet(ABA_NT); t.getRange('A:I').setNumberFormat('@'); t.appendRow(CAB_NT); t.setFrozenRows(1); try{ t.hideSheet(); }catch(e){} }   // v13
   const props = PropertiesService.getScriptProperties();
   if(props.getProperty('PERFIS_V') !== '12'){                                   // v10/v11/v12: lista suspensa do Perfil ganha "Projetista", "Contratos" e "Expedição"
     try{ c.getRange('F2:F').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(PERFIS, true).setAllowInvalid(false).build()); }catch(e){}
@@ -282,10 +293,17 @@ function saida(o){ return ContentService.createTextOutput(JSON.stringify(o)).set
 
 function rotear(p){
   try{
-    _CONS = null;
+    _CONS = null; _SIM = null;
     garantirAbas();
+    aplicarSim(p);                                                             // v13: Admin "vendo como" outro usuário
+    if(_SIM && SIM_BLOQ.indexOf(p.acao) >= 0) throw new Error(SIM_BLOQ_MSG[p.acao] || 'Esta função não está disponível no modo "ver como"');
     switch(p.acao){
-      case 'consultores': return {ok:true, versao:12, pushChave:chavePushSegura(), status:STATUS, perfis:PERFIS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
+      case 'simular':    return simular(p);
+      case 'notas':      return notasListar(autenticar(p));                    // v13: bloco de notas pessoal
+      case 'notaSalvar': return notaSalvar(autenticar(p), p);
+      case 'notaExcluir':return notaExcluir(autenticar(p), p);
+      case 'zerar':      return zerar(autenticarPerfil(p, ['Admin']), p);
+      case 'consultores': return {ok:true, versao:13, pushChave:chavePushSegura(), status:STATUS, perfis:PERFIS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
       case 'lista':  autenticar(p); return {ok:true, protocolos: listar(cod(p))};
       case 'abrir':
         if(p.admCodigo){ autenticarPerfil(p, ['Admin']); return abrir(null, traduzir(p.numero), String(p.gz||'') === '1', p.rev); }
@@ -318,6 +336,96 @@ function rotear(p){
   }catch(err){ return {ok:false, erro: String((err && err.message) || err)}; }
 }
 function cod(p){ return normCod(p.codigo); }
+
+/* ---------- v13: VER COMO — o Admin (simCod/simPin) age como outro usuário. Os campos de identidade do pedido
+   (codigo / admCodigo) passam a valer sem o PIN da pessoa; as notificações ficam desligadas nessa chamada. ---------- */
+let _SIM = null;
+const SIM_BLOQ = ['trocarPin','pushInscrever','pushCancelar','pushTestar','notas','notaSalvar','notaExcluir','zerar','simular'];
+const SIM_BLOQ_MSG = {notas:'O bloco de notas é pessoal: não abre no modo "ver como"', notaSalvar:'O bloco de notas é pessoal: não abre no modo "ver como"',
+  notaExcluir:'O bloco de notas é pessoal: não abre no modo "ver como"', trocarPin:'Não dá para trocar o PIN de outra pessoa no modo "ver como"',
+  zerar:'Para zerar o banco, volte a ser você (saia do modo "ver como")'};
+function aplicarSim(p){
+  if(!p.simCod) return;
+  const a = consultores().find(x => x.codigo === normCod(p.simCod));
+  if(!a || !a.ativo || a.perfil !== 'Admin' || !a.pin || a.pin !== String(p.simPin || '').trim()) throw new Error('Modo "ver como": PIN do administrador inválido');
+  _SIM = a;
+  if(p.codigo){ const c = consultores().find(x => x.codigo === cod(p)); if(c) p.pin = c.pin; }
+  if(p.admCodigo){ const c = consultores().find(x => x.codigo === normCod(p.admCodigo)); if(c) p.admPin = c.pin; }
+}
+function simular(p){                               // confere o PIN do Admin e devolve o usuário escolhido
+  const a = autenticar(p);
+  if(a.perfil !== 'Admin') throw new Error('Só o Admin pode usar o "ver como"');
+  const alvo = consultores().find(x => x.codigo === normCod(p.alvo));
+  if(!alvo || !alvo.ativo) throw new Error('Usuário não encontrado ou inativo');
+  return {ok:true, adm:{codigo:a.codigo, nome:a.nome}, usuario:{codigo:alvo.codigo, nome:alvo.nome, perfil:alvo.perfil}};
+}
+
+/* ---------- v13: BLOCO DE NOTAS — cada um só enxerga as próprias notas ---------- */
+function abaNotas(){ const sh = planilha().getSheetByName(ABA_NT); if(sh) return sh; garantirAbas(); return planilha().getSheetByName(ABA_NT); }
+function lerNotas(){
+  const sh = abaNotas(), n = sh.getLastRow(); if(n < 2) return [];
+  return sh.getRange(2, 1, n-1, CAB_NT.length).getDisplayValues().map((r, i) => ({row:i+2, id:r[0], codigo:normCod(r[1]), criada:r[2], atual:r[3],
+    titulo:r[4], texto:r[5], prot:r[6], fixada:r[7] === 'Sim', cor:r[8]})).filter(x => x.id);
+}
+const notaPub = x => ({id:x.id, criada:x.criada, atual:x.atual, titulo:x.titulo, texto:x.texto, prot:x.prot, fixada:x.fixada, cor:x.cor});
+function notasListar(u){
+  const L = lerNotas().filter(x => x.codigo === u.codigo).sort((a, b) => (b.fixada - a.fixada) || String(b.atual).localeCompare(String(a.atual)));
+  return {ok:true, notas:L.map(notaPub)};
+}
+function notaSalvar(u, p){
+  const titulo = String(p.titulo || '').replace(/\s+/g, ' ').trim().slice(0, 120), texto = String(p.texto || '').slice(0, MAX_TXT_NOTA);
+  const prot = String(p.prot || '').replace(/\s+/g, ' ').trim().slice(0, 120), cor = /^[a-z]{0,10}$/.test(String(p.cor || '')) ? String(p.cor || '') : '';
+  const fix = String(p.fixada) === 'true' || p.fixada === true ? 'Sim' : '';
+  if(!titulo && !texto.trim()) throw new Error('A nota está vazia');
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    const sh = abaNotas(), em = agora(), L = lerNotas();
+    if(p.id){
+      const x = L.find(n => n.id === String(p.id) && n.codigo === u.codigo);
+      if(!x) throw new Error('Nota não encontrada (pode ter sido excluída em outro aparelho)');
+      sh.getRange(x.row, 4, 1, 6).setNumberFormat('@').setValues([[em, titulo, texto, prot, fix, cor]]);
+      return {ok:true, nota:notaPub({id:x.id, criada:x.criada, atual:em, titulo:titulo, texto:texto, prot:prot, fixada:!!fix, cor:cor})};
+    }
+    if(L.filter(n => n.codigo === u.codigo).length >= MAX_NOTAS) throw new Error('Limite de ' + MAX_NOTAS + ' notas — exclua as antigas');
+    const id = 'N' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+    sh.getRange(sh.getLastRow() + 1, 1, 1, CAB_NT.length).setNumberFormat('@').setValues([[id, u.codigo, em, em, titulo, texto, prot, fix, cor]]);
+    return {ok:true, nota:notaPub({id:id, criada:em, atual:em, titulo:titulo, texto:texto, prot:prot, fixada:!!fix, cor:cor})};
+  } finally { lock.releaseLock(); }
+}
+function notaExcluir(u, p){
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    const x = lerNotas().find(n => n.id === String(p.id || '') && n.codigo === u.codigo);
+    if(!x) throw new Error('Nota não encontrada');
+    abaNotas().deleteRow(x.row);
+    return {ok:true};
+  } finally { lock.releaseLock(); }
+}
+
+/* ---------- v13: ZERAR o banco (só Admin): backup → limpa as abas → arquivos e pastas para a lixeira do Drive ---------- */
+function limparAba(sh){
+  const n = sh.getLastRow(); if(n < 2) return 0;
+  if(n > 2) sh.deleteRows(3, n - 2);                // o Sheets não deixa apagar TODAS as linhas abaixo do cabeçalho
+  sh.getRange(2, 1, 1, sh.getMaxColumns()).clearContent();
+  return n - 1;
+}
+function zerar(u, p){
+  if(String(p.confirma || '').trim().toUpperCase() !== 'ZERAR') throw new Error('Digite ZERAR para confirmar');
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    const ss = planilha(), tz = Session.getScriptTimeZone();
+    const bk = DriveApp.getFileById(ss.getId()).makeCopy(ss.getName() + ' - antes de zerar ' + Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH-mm'), subpasta('Backups'));
+    const abas = [ABA_P, ABA_A, ABA_F, ABA_T].concat(String(p.notas) === 'true' ? [ABA_NT] : []), linhasApagadas = {};
+    abas.forEach(nm => { const sh = ss.getSheetByName(nm); if(sh) linhasApagadas[nm] = limparAba(sh); });
+    let arquivos = 0, pastas = 0;
+    { const it = subpasta('Dados').getFiles(); while(it.hasNext()){ it.next().setTrashed(true); arquivos++; } }
+    { const pr = subpasta('Projetos'), fo = pr.getFolders(), fi = pr.getFiles();
+      while(fo.hasNext()){ fo.next().setTrashed(true); pastas++; }
+      while(fi.hasNext()){ fi.next().setTrashed(true); arquivos++; } }
+    PropertiesService.getScriptProperties().deleteProperty('RENUM');
+    return {ok:true, backup:bk.getUrl(), linhas:linhasApagadas, arquivos:arquivos, pastas:pastas, por:u.nome};
+  } finally { lock.releaseLock(); }
+}
 
 let _CONS = null;   // v10: lista lida uma vez por chamada
 function consultores(){
@@ -443,7 +551,7 @@ function mudarStatus(p, u){
     SpreadsheetApp.flush();                      // a situação nova já precisa estar gravada quando o aparelho vier buscar
     let n = 0, erro = '';
     try{ n = notificar(l.codigo); }catch(err){ erro = String((err && err.message) || err).slice(0, 150); }
-    aviso = {para:nome, push:n, texto: erro ? 'Falha na notificação: ' + erro : n ? 'Notificado em ' + n + ' aparelho(s)' : 'Sem aparelho com notificação ativa'};
+    aviso = {para:nome, push:n, texto: erro ? 'Falha na notificação: ' + erro : _SIM ? 'Teste (ver como): notificação não enviada' : n ? 'Notificado em ' + n + ' aparelho(s)' : 'Sem aparelho com notificação ativa'};
     it.aviso = aviso.texto; sh.getRange(lin, 6).setValue(aviso.texto);
   }
   return {ok:true, item:it, aviso:aviso};
@@ -501,6 +609,7 @@ function pushTestar(c){
 }
 /* manda a notificação (sem conteúdo) para todos os aparelhos do usuário; apaga os que não existem mais (404/410) */
 function notificar(codigo){
+  if(_SIM) return 0;                               // v13: "ver como" nunca toca o celular dos outros
   const sh = abaNotif(), v = sh.getDataRange().getDisplayValues();
   const alvos = []; v.forEach((r, k) => { if(k > 0 && r[1] && normCod(r[0]) === normCod(codigo)) alvos.push({row:k + 1, ep:r[1]}); });
   if(!alvos.length) return 0;
@@ -654,7 +763,7 @@ function evento(l, f, u, tipo, texto, arquivos, para, situacao){
   SpreadsheetApp.flush();                          // o aparelho busca o texto logo depois do toque
   let n = 0, erro = '';
   P.forEach(c => { try{ n += notificar(c); }catch(err){ erro = String((err && err.message) || err).slice(0, 120); } });
-  const txt = erro ? 'Falha na notificação: ' + erro : P.length ? (n ? 'Notificado em ' + n + ' aparelho(s)' : 'Sem aparelho com notificação ativa') : '';
+  const txt = erro ? 'Falha na notificação: ' + erro : P.length ? (_SIM ? 'Teste (ver como): notificação não enviada' : n ? 'Notificado em ' + n + ' aparelho(s)' : 'Sem aparelho com notificação ativa') : '';
   if(situacao && txt){ const a = planilha().getSheetByName(ABA_A); a.getRange(a.getLastRow(), 6).setValue(txt); }
   return {em:em, para:P, push:n, texto:txt};
 }
