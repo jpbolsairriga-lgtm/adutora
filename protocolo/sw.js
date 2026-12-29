@@ -1,7 +1,7 @@
-/* Protocolo de Projetos — service worker (deixa o app instalável).
+/* Irriga 360 (antigo Protocolo de Projetos) — service worker (deixa o app instalável).
    Sempre busca a versão nova na internet primeiro; o guardado só é usado se estiver sem conexão. */
-var CACHE = "protocolo-bi-v2", CFG = "protocolo-bi-cfg";   // CFG: quem recebe as notificações (gravado pelo app)
-var ARQS = ["./protocolo.html", "./manifest.json", "./logo-bolsa.png", "./logo-netafim.png", "./icon-192.png", "./icon-512.png", "./icon-maskable.png", "./apple-touch-icon.png"];
+var CACHE = "protocolo-bi-v3", CFG = "protocolo-bi-cfg";   // CFG: quem recebe as notificações (gravado pelo app)
+var ARQS = ["./protocolo.html", "./manifest.json", "./logo-bolsa.png", "./logo-netafim.png", "./i360-192.png", "./i360-512.png", "./i360-maskable.png", "./i360-apple.png", "./irriga360-logo.png", "./irriga360-marca.png"];
 self.addEventListener("install", function(e){
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(function(c){ return Promise.all(ARQS.map(function(u){ return c.add(new Request(u,{cache:"reload"})).catch(function(){}); })); }));
@@ -48,12 +48,12 @@ async function avisar(){
     titulo = "Notificações ativas ✓";
     corpo = "Este aparelho vai avisar a cada novidade nos seus protocolos.";
   } else {
-    titulo = "Protocolo de Projetos";
+    titulo = "Irriga 360";
     corpo = "Há novidades nos seus protocolos — toque para ver.";
   }
   self.clients.matchAll({type:"window", includeUncontrolled:true}).then(function(cs){ cs.forEach(function(c){ c.postMessage({tipo:"avisos"}); }); });
   var um = novos.length === 1 && novos[0].fluxo ? novos[0].numero : "";   // v1.25: tocar abre o protocolo
-  return self.registration.showNotification(titulo, {body:corpo, icon:"icon-192.png", badge:"icon-192.png", tag:"protocolo-avisos", renotify:true,
+  return self.registration.showNotification(titulo, {body:corpo, icon:"i360-192.png", badge:"i360-192.png", tag:"protocolo-avisos", renotify:true,
     data:{url:"./protocolo.html" + (um ? "#p=" + encodeURIComponent(um) : ""), numero:um}});
 }
 self.addEventListener("push", function(e){ e.waitUntil(avisar()); });
