@@ -721,8 +721,9 @@ body[data-v="notas"] #vNotas{display:block}
    v1.35 2026-12-29 tela inicial mais leve: Usuários, Gerenciar Arquivos e Modo Ensaio foram para dentro da Gestão
    v1.36 2026-12-29 PROSPECÇÃO (script v14): funil de vendas do consultor (etapas, temperatura, valor, próximo contato, histórico),
                     vira protocolo com um clique e passa a seguir a situação do orçamento; Gestão ganha o funil comercial
+   v1.38 2026-12-29 Trava da validação: antes da aprovação, anexo da projetista pela conversa fica interno e o gerente é avisado; aviso "Orçamento pronto? use Enviar para validação"; fluxograma.html (quem faz/quem é avisado) (script v15)
    v1.37 2026-12-29 Gestão abre em cartões (Painel de Gestão, Usuários, Gerenciar Arquivos, Modo Ensaio); apresentação com trilha sonora */
-const APP_VERSION = 'v1.37';
+const APP_VERSION = 'v1.38';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -3281,6 +3282,7 @@ if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('messa
 const LS_EU='protocolo_bi_eu';
 let FX={eu:null, lista:null, aba:'comigo', q:'', prot:null, pend:{t:0, cod:'', itens:[]}};
 let PEND_ABRIR=null;
+const PRE_VALID=['Enviado à engenharia','Em orçamento','Ajustes solicitados','Aguardando validação'];   // v1.38: antes da liberação ao consultor
 const ACAO_ROT={iniciar:['&#128229; Colocar no fluxo','pri'], assumir:['&#128229; Assumir o orçamento','pri'], enviarValidacao:['&#128228; Enviar para validação','pri'],
   pedirInfo:['&#10067; Pedir informação ao consultor','sec'], responder:['&#8617; Responder ao projetista','pri'], aprovar:['&#9989; Aprovar e liberar ao consultor','pri'],
   devolver:['&#8617; Devolver com ajustes','sec'], proposta:['&#10148; Marcar proposta enviada','pri'], resultado:['&#127937; Venda fechada / Perdido','sec'],
@@ -3498,7 +3500,7 @@ function chipArq(a, numero){
   return `<button class="fchip" data-id="${esc(a.id)}" data-n="${esc(numero)}" title="Baixar ${esc(a.nome)}">${iconeArq(a.nome)} ${esc(a.nome)} <small>${fmtTam(a.tam)}</small>${a.alt?' <em>alterado na validação</em>':''}${a.pub===false?' &#128274;':''}</button>`;
 }
 function renderProt(){
-  const d=FX.prot, x=d.item, eu=d.eu, interno=ehInterno(eu), ctrU=ehCtr(eu), expU=ehExp(eu), priv=interno||ctrU||expU, n=x.numero, A=d.acoes, ar=d.arquivos;
+  const d=FX.prot, x=d.item, eu=d.eu, interno=ehInterno(eu), ctrU=ehCtr(eu), expU=ehExp(eu), priv=interno||ctrU||expU, n=x.numero, A=d.acoes, ar=d.arquivos, preVal=eu.perfil==='Projetista' && PRE_VALID.includes(x.situacao);
   const acs=A.filter(a=>ACAO_ROT[a]);
   const evs=d.eventos;
   const pubs=t=>[].concat(...evs.filter(e=>t.includes(e.tipo)).map(e=>e.arquivos.filter(a=>a.pub)));
@@ -3558,7 +3560,7 @@ function renderProt(){
       ${e.arquivos.length||e.ocultos?`<div class="chips">${e.arquivos.map(a=>chipArq(a,n)).join('')}${e.ocultos?`<span class="fchip oc" title="Arquivos de trabalho: só a engenharia abre">&#128274; ${e.ocultos} arquivo${e.ocultos>1?'s':''} interno${e.ocultos>1?'s':''} da engenharia</span>`:''}</div>`:''}
       ${e.avisados&&e.avisados.length?`<div class="avd">Avisado${e.avisados.length>1?'s':''}: ${esc(e.avisados.join(', '))}</div>`:''}</div></div>`; }).join('');
   $('vProt').innerHTML=`<div class="vwrap" style="max-width:1150px">
-    <div class="vtop"><button class="btn sec" id="pVolta">&#8592; Fluxo</button><span class="sp"></span>${d.noFluxo?'<button class="btn sec" id="pOrg" title="Ver em que etapa do fluxo este protocolo está">&#129517; Onde estou no fluxo</button>':''}<button class="btn sec" id="pAtu">&#8635; Atualizar</button></div>
+    <div class="vtop"><button class="btn sec" id="pVolta">&#8592; Fluxo</button><span class="sp"></span><a class="btn sec" href="fluxograma.html" target="_blank" rel="noopener" title="Fluxograma completo: quem faz cada etapa e quem é avisado" style="text-decoration:none">&#128506;&#65039; Fluxograma</a>${d.noFluxo?'<button class="btn sec" id="pOrg" title="Ver em que etapa do fluxo este protocolo está">&#129517; Onde estou no fluxo</button>':''}<button class="btn sec" id="pAtu">&#8635; Atualizar</button></div>
     <div class="pHead"><div class="pTop"><div style="flex:1;min-width:220px"><h2>${esc(n)}${x.rev?' R'+x.rev:''}</h2>
         <div class="pMeta">${esc(x.cliente||'')}${x.propriedade?' — '+esc(x.propriedade):''}${x.municipio?' · '+esc(x.municipio):''}${x.area?' · '+esc(fmtHa(num(x.area)))+' ha':''}${x.tipo?' · '+esc(x.tipo):''}</div>
         <div class="pMeta">Consultor: <b>${esc(x.consultor)}</b>${x.projetistaNome?' · Projetista: <b>'+esc(x.projetistaNome)+'</b>':''}${x.versao?' · Orçamento atual: <b>V'+x.versao+'</b>':''}</div></div>
@@ -3567,9 +3569,10 @@ function renderProt(){
       ${!d.noFluxo?'<div class="pBola">Este protocolo ainda não está no fluxo de projetos (foi registrado antes, ou só baixado em ZIP).</div>':''}
       ${acs.length?`<div class="pAcs">${acs.map(a=>`<button class="btn ${ACAO_ROT[a][1]}" data-ac="${a}">${ACAO_ROT[a][0]}</button>`).join('')}</div>`:''}</div>
     ${d.noFluxo?`<div class="pGrid"><div class="tl"><h3>Linha do tempo</h3>${tl||'<p class="dica">Sem eventos.</p>'}
+      ${A.includes('mensagem') && preVal?`<div class="avs" style="margin:10px 0 6px">&#9888;&#65039; <b>Orçamento pronto?</b> Não mande pela conversa: use <b>&#128228; Enviar para validação</b> — ele vai para o gerente aprovar e só depois é liberado ao consultor. Anexos mandados aqui ficam <b>internos</b> (o consultor não vê).${A.includes('enviarValidacao')?' <button class="btn pri" id="pIrVal" style="margin-left:6px">&#128228; Enviar para validação</button>':''}</div>`:''}
       ${A.includes('mensagem')?`<div class="comp"><textarea id="pMsg" placeholder="Escreva uma mensagem para ${x.fase==='exec'?(expU?'o gerente e o consultor':interno?'o consultor'+(x.situacao!=='Projeto executivo'&&x.situacao!=='Contrato assinado'?' e a expedição':''):'o gerente'+(x.exped?' e a expedição':'')):x.venda?(ctrU?'o gerente e o consultor':interno?'o consultor e Contratos':'o gerente e Contratos'):interno?'o consultor e a engenharia':'a engenharia'}…" maxlength="3000"></textarea>
         <div class="lin"><label class="fchip" style="cursor:pointer">&#128206; Anexar<input type="file" id="pArq" multiple hidden></label><span id="pArqN" class="dica"></span>
-          ${priv?`<label class="dica" style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="pPub"${ctrU||expU?'':' checked'}> anexos visíveis ao consultor</label>`:''}
+          ${priv&&!preVal?`<label class="dica" style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="pPub"${ctrU||expU?'':' checked'}> anexos visíveis ao consultor</label>`:''}
           <span class="sp" style="flex:1"></span><button class="btn pri" id="pEnv">Enviar</button></div></div>`:''}</div>
       <div class="pSide">${lado}</div></div>`:''}</div>`;
   $('pVolta').onclick=()=>{ irPara('flx'); renderFlx(true); };
@@ -3586,12 +3589,19 @@ function renderProt(){
   if($('pArq')) $('pArq').onchange=e=>{ const fs=[...e.target.files]; $('pArqN').textContent=fs.length?fs.map(f=>f.name).join(', '):'';
     if($('pPub') && fs.length && !ctrU && !expU) $('pPub').checked=fs.every(f=>/\.(pdf|jpe?g|png|gif|webp|heic)$/i.test(f.name)); };   // Excel/DWG anexado = interno por padrão
   if($('pEnv')) $('pEnv').onclick=e=>enviarMsg(e.target);
+  if($('pIrVal')) $('pIrVal').onclick=e=>acaoProt('enviarValidacao', document.querySelector('#vProt [data-ac="enviarValidacao"]'));
   const tlEl=$('vProt').querySelector('.tl'); if(tlEl && evs.length>6) setTimeout(()=>{ $('pMsg')?.scrollIntoView({block:'nearest'}); },50);
 }
 async function enviarMsg(btn){
   const d=FX.prot, n=d.item.numero, t=$('pMsg').value.trim(), fs=[...$('pArq').files], interno=ehInterno(d.eu), ctrU=ehCtr(d.eu), expU=ehExp(d.eu);
   if(!t && !fs.length){ $('pMsg').focus(); return; }
-  const pub = (interno||ctrU||expU) ? $('pPub').checked : true;
+  const preVal = d.eu.perfil==='Projetista' && PRE_VALID.includes(d.item.situacao);
+  if(preVal && (fs.length || /conclu|pront|finaliz|termin/i.test(t))){             // v1.38: orçamento pronto vai pela validação
+    const temVal = d.acoes.includes('enviarValidacao');
+    const ok = await perguntar('Isso é o orçamento pronto?', `<p style="font-size:.92rem">Mensagem na conversa <b>não passa pela validação</b> do gerente.${fs.length?' Os anexos vão ficar <b>internos</b> (o consultor não vê).':''}</p><p style="font-size:.92rem;margin-top:8px">Se o orçamento está pronto, cancele e use <b>&#128228; Enviar para validação</b>${temVal?'':' (salve os arquivos na pasta 02 Trabalho)'} — ele vai para o gerente aprovar e liberar ao consultor.</p><p class="dica" style="margin-top:8px">OK = mandar assim mesmo, como conversa interna.</p>`, ()=>true);
+    if(!ok) return;
+  }
+  const pub = preVal ? false : (interno||ctrU||expU) ? $('pPub').checked : true;
   btn.disabled=true; btn.textContent='Enviando…';
   try{
     const up=await subirVarios(n, pub?'mensagens':ctrU?'ctranexo':expU?'expedicao':'interno', fs);

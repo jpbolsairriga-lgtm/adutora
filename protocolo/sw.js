@@ -1,7 +1,7 @@
 /* Irriga 360 (antigo Protocolo de Projetos) — service worker (deixa o app instalável).
    Sempre busca a versão nova na internet primeiro; o guardado só é usado se estiver sem conexão. */
-var CACHE = "protocolo-bi-v3", CFG = "protocolo-bi-cfg";   // CFG: quem recebe as notificações (gravado pelo app)
-var ARQS = ["./protocolo.html", "./manifest.json", "./logo-bolsa.png", "./logo-netafim.png", "./i360-192.png", "./i360-512.png", "./i360-maskable.png", "./i360-apple.png", "./irriga360-logo.png", "./irriga360-marca.png"];
+var CACHE = "protocolo-bi-v4", CFG = "protocolo-bi-cfg";   // CFG: quem recebe as notificações (gravado pelo app)
+var ARQS = ["./protocolo.html", "./manifest.json", "./logo-bolsa.png", "./logo-netafim.png", "./i360-192.png", "./i360-512.png", "./i360-maskable.png", "./i360-apple.png", "./irriga360-logo.png", "./irriga360-marca.png", "./fluxograma.html"];
 self.addEventListener("install", function(e){
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(function(c){ return Promise.all(ARQS.map(function(u){ return c.add(new Request(u,{cache:"reload"})).catch(function(){}); })); }));

@@ -63,6 +63,9 @@
  *    o cliente fica ligado ao número e a etapa passa a seguir a situação do orçamento (Em orçamento → Proposta
  *    enviada → Venda fechada / Perdido). A Gestão ganha o funil comercial completo. Zerar também limpa a Prospecção.
  *    Ao atualizar para a v14: cole o script, publique nova versão (não precisa executar "configurar").
+ *  - (v15) TRAVA DA VALIDAÇÃO: antes de o orçamento ser liberado (Enviado à engenharia, Em orçamento, Ajustes
+ *    solicitados, Aguardando validação), anexo que o PROJETISTA manda pelo botão Mensagem fica INTERNO (o consultor
+ *    não baixa) e o gerente é avisado. Orçamento pronto segue por "Enviar para validação" → gerente aprova → consultor.
  *
  * ARMAZENAMENTO (v2):
  *  - A planilha guarda só o ÍNDICE (uma linha leve por revisão) → continua rápida com o passar dos anos.
@@ -92,6 +95,7 @@ const STATUS = ['Enviado à engenharia','Em orçamento','Pendência com consulto
   'Perdido','Cancelado','Recebido','Em projeto','Projeto concluído'];
 const ATIVOS = ['Enviado à engenharia','Em orçamento','Pendência com consultor','Aguardando validação','Ajustes solicitados','Liberado ao consultor'];
 /* v11: etapa de contrato (depois da venda) */
+const PRE_VALID = ['Enviado à engenharia','Em orçamento','Ajustes solicitados','Aguardando validação'];   // v15: antes da liberação ao consultor
 const CONTRATO = ['Pedido para contrato','Contrato em validação','Ajustes no contrato','Contrato validado'];
 /* v12: projeto executivo + expedição (depois do contrato assinado) */
 const EXPED = ['Em expedição','Expedição parcial'];
@@ -322,7 +326,7 @@ function rotear(p){
       case 'prospLista':   return prospLista(autenticar(p));                    // v14: prospecção (funil de vendas)
       case 'prospSalvar':  return prospSalvar(autenticar(p), p);
       case 'prospExcluir': return prospExcluir(autenticar(p), p);
-      case 'consultores': return {ok:true, versao:14, pushChave:chavePushSegura(), status:STATUS, perfis:PERFIS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
+      case 'consultores': return {ok:true, versao:15, pushChave:chavePushSegura(), status:STATUS, perfis:PERFIS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
       case 'lista':  autenticar(p); return {ok:true, protocolos: listar(cod(p))};
       case 'abrir':
         if(p.admCodigo){ autenticarPerfil(p, ['Admin']); return abrir(null, traduzir(p.numero), String(p.gz||'') === '1', p.rev); }
@@ -1120,7 +1124,14 @@ function fluxoAcao(u, p){
       case 'mensagem': {
         const arq = anexos(p, u, pastaProj(f, l), sit);
         if(!texto && !arq.length) throw new Error('Escreva a mensagem ou anexe um arquivo');
-        ev = evento(l, f, u, 'msg', texto, arq, participantes(l, f, sit), ''); break; }
+        let para = participantes(l, f, sit);
+        // v15: antes da validação, anexo do projetista pela conversa é INTERNO (o consultor só recebe o que o gerente liberar)
+        //      e o gerente passa a ser avisado — orçamento pronto vai por "Enviar para validação"
+        if(PRE_VALID.indexOf(sit) >= 0 && u.perfil === 'Projetista' && arq.length){
+          arq.forEach(a => { a.pub = false; });
+          para = para.concat(adm().filter(c => para.indexOf(c) < 0));
+        }
+        ev = evento(l, f, u, 'msg', texto, arq, para, ''); break; }
       case 'assumir': {
         const antes = f.projetista; f.projetista = u.codigo; f.alerta = ''; salvarFluxo(f);
         ev = evento(l, f, u, 'assumir', texto || (u.nome + ' assumiu o orçamento'), [], [l.codigo, antes], 'Em orçamento'); break; }
