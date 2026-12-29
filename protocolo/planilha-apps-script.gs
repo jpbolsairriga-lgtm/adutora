@@ -57,6 +57,12 @@
  *    em Backups ("antes de zerar"), apaga protocolos, andamento, fluxo e linha do tempo, e manda para a LIXEIRA do Drive
  *    os arquivos de "Dados" e as pastas de "Projetos" (dá para recuperar por 30 dias). Usuários e aparelhos ficam.
  *    Ao atualizar para a v13: cole o script, publique nova versão (não precisa executar "configurar").
+ *  - (v14) PROSPECÇÃO (funil de vendas): aba "Prospecção" — clientes com interesse que ainda não têm orçamento.
+ *    O Consultor cadastra e acompanha os próprios (etapa, temperatura, valor estimado, próximo contato, histórico);
+ *    Gestor e Admin veem os de todos e podem repassar um cliente para outro consultor. Ao gerar o protocolo pelo app,
+ *    o cliente fica ligado ao número e a etapa passa a seguir a situação do orçamento (Em orçamento → Proposta
+ *    enviada → Venda fechada / Perdido). A Gestão ganha o funil comercial completo. Zerar também limpa a Prospecção.
+ *    Ao atualizar para a v14: cole o script, publique nova versão (não precisa executar "configurar").
  *
  * ARMAZENAMENTO (v2):
  *  - A planilha guarda só o ÍNDICE (uma linha leve por revisão) → continua rápida com o passar dos anos.
@@ -111,6 +117,15 @@ const CAB_T = ['Número','Em','Código','Nome','Tipo','Texto','Arquivos','Avisad
 const ABA_NT = 'Notas';                                                                         // v13: bloco de notas pessoal
 const CAB_NT = ['ID','Código','Criada em','Atualizada em','Título','Texto','Protocolo','Fixada','Cor'];
 const MAX_NOTAS = 500, MAX_TXT_NOTA = 40000;
+const ABA_PR = 'Prospecção';                                                                    // v14: funil de prospecção
+const PR_CAMPOS = ['id','codigo','consultor','criado','atual','cliente','propriedade','telefone','email','municipio','cultura','area','sistema','origem',
+  'etapa','temperatura','valor','previsao','proxContato','proxAcao','obs','protocolo','motivo','historico'];
+const CAB_PR = ['ID','Código','Consultor','Criado em','Atualizado em','Cliente','Propriedade','Telefone','E-mail','Município','Cultura','Área (ha)','Sistema',
+  'Origem','Etapa','Temperatura','Valor estimado (R$)','Previsão de fechamento','Próximo contato','Próxima ação','Observações','Protocolo','Motivo da perda','Histórico'];
+const PR_ETAPAS = ['Contato inicial','Qualificado','Visita técnica','Pronto p/ orçamento'];
+const PR_TODAS = PR_ETAPAS.concat(['Em orçamento','Proposta enviada','Venda fechada','Perdido','Adiado']);
+const PR_ORIGENS = ['Indicação','Visita na propriedade','Feira / evento','Ligação / WhatsApp','Redes sociais','Cliente antigo','Revenda / parceiro','Outro'];
+const PR_VENDA = ['Venda fechada','Pedido para contrato','Contrato em validação','Ajustes no contrato','Contrato validado','Contrato assinado','Projeto executivo','Em expedição','Expedição parcial','Material enviado'];
 const SUBS = {consultor:'01 Consultor', trabalho:'02 Trabalho', versoes:'03 Versões', liberado:'04 Liberado', mensagens:'05 Mensagens', contrato:'06 Contrato', executivo:'07 Executivo'};
 const MAX_UP = 25 * 1024 * 1024;                 // 25 MB por arquivo enviado pelo app (o Apps Script aceita ~50 MB por chamada)
 
@@ -178,6 +193,7 @@ function garantirAbas(){
     if(!f){ f = ss.insertSheet(ABA_F); f.getRange('A:K').setNumberFormat('@'); f.appendRow(CAB_F); f.setFrozenRows(1); }
     else if(f.getRange(1, 11).getDisplayValue() !== CAB_F[10]){ f.getRange(1, 9, 1, 3).setValues([CAB_F.slice(8)]); f.getRange('I:K').setNumberFormat('@'); } }   // v11/v12
   if(!ss.getSheetByName(ABA_T)){ const t = ss.insertSheet(ABA_T); t.getRange('A:I').setNumberFormat('@'); t.appendRow(CAB_T); t.setFrozenRows(1); }
+  if(!ss.getSheetByName(ABA_PR)){ const t = ss.insertSheet(ABA_PR); t.getRange('A:X').setNumberFormat('@'); t.appendRow(CAB_PR); t.setFrozenRows(1); try{ t.setFrozenColumns(6); }catch(e){} }   // v14
   if(!ss.getSheetByName(ABA_NT)){ const t = ss.insertSheet(ABA_NT); t.getRange('A:I').setNumberFormat('@'); t.appendRow(CAB_NT); t.setFrozenRows(1); try{ t.hideSheet(); }catch(e){} }   // v13
   const props = PropertiesService.getScriptProperties();
   if(props.getProperty('PERFIS_V') !== '12'){                                   // v10/v11/v12: lista suspensa do Perfil ganha "Projetista", "Contratos" e "Expedição"
@@ -303,14 +319,19 @@ function rotear(p){
       case 'notaSalvar': return notaSalvar(autenticar(p), p);
       case 'notaExcluir':return notaExcluir(autenticar(p), p);
       case 'zerar':      return zerar(autenticarPerfil(p, ['Admin']), p);
-      case 'consultores': return {ok:true, versao:13, pushChave:chavePushSegura(), status:STATUS, perfis:PERFIS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
+      case 'prospLista':   return prospLista(autenticar(p));                    // v14: prospecção (funil de vendas)
+      case 'prospSalvar':  return prospSalvar(autenticar(p), p);
+      case 'prospExcluir': return prospExcluir(autenticar(p), p);
+      case 'consultores': return {ok:true, versao:14, pushChave:chavePushSegura(), status:STATUS, perfis:PERFIS, consultores: consultores().filter(c=>c.ativo).map(c=>({nome:c.nome, codigo:c.codigo, perfil:c.perfil}))};
       case 'lista':  autenticar(p); return {ok:true, protocolos: listar(cod(p))};
       case 'abrir':
         if(p.admCodigo){ autenticarPerfil(p, ['Admin']); return abrir(null, traduzir(p.numero), String(p.gz||'') === '1', p.rev); }
         autenticar(p); return abrir(cod(p), traduzir(p.numero), String(p.gz||'') === '1', p.rev);
       case 'salvar':
-        if(p.admCodigo) autenticarPerfil(p, ['Admin']); else autenticar(p);
-        return salvar(p, !!p.admCodigo);
+        { const su = p.admCodigo ? autenticarPerfil(p, ['Admin']) : autenticar(p);
+          const r = salvar(p, !!p.admCodigo);
+          if(p.prosp && r.ok && !r.rev && !r.igual) prospVincular(p.prosp, r.numero, su);   // v14: protocolo gerado da prospecção
+          return r; }
       case 'trocarPin':     return trocarPin(p, autenticar(p));
       case 'usuarioNovo':   return usuarioNovo(p, autenticarPerfil(p, ['Gestor','Admin']));
       case 'usuarioEditar': return usuarioEditar(p, autenticarPerfil(p, ['Gestor','Admin']));
@@ -402,6 +423,112 @@ function notaExcluir(u, p){
   } finally { lock.releaseLock(); }
 }
 
+/* ---------- v14: PROSPECÇÃO — clientes com interesse que ainda não têm orçamento (funil de vendas) ----------
+   Hierarquia: o Consultor vê e edita só os próprios clientes; Gestor e Admin veem os de todos (e podem editar/repassar).
+   Etapas manuais (antes do orçamento): Contato inicial → Qualificado → Visita técnica → Pronto p/ orçamento.
+   Ao gerar o protocolo pelo app, o cliente fica ligado ao número (coluna Protocolo) e a etapa passa a seguir a situação
+   do protocolo sozinha: Em orçamento → Proposta enviada → Venda fechada (ou Perdido). Cada mudança fica no Histórico. */
+function abaProsp(){ const sh = planilha().getSheetByName(ABA_PR); if(sh) return sh; garantirAbas(); return planilha().getSheetByName(ABA_PR); }
+function lerProsp(){
+  const sh = abaProsp(), n = sh.getLastRow(); if(n < 2) return [];
+  return sh.getRange(2, 1, n-1, CAB_PR.length).getDisplayValues().map((r, i) => {
+    let h = []; try{ h = r[23] ? JSON.parse(String(r[23]).replace(/^'/, '')) : []; }catch(e){}
+    const o = {row:i+2, hist:h}; PR_CAMPOS.forEach((k, j) => { o[k] = String(r[j]).replace(/^'/, ''); }); o.codigo = normCod(o.codigo); return o;
+  }).filter(x => x.id);
+}
+/* etapa "de verdade": se tem protocolo, vem da situação dele */
+function etapaProsp(x, sit){
+  if(!x.protocolo) return x.etapa || PR_ETAPAS[0];
+  const st = sit[x.protocolo] || '';
+  if(st === 'Perdido' || st === 'Cancelado') return 'Perdido';
+  if(PR_VENDA.indexOf(st) >= 0) return 'Venda fechada';
+  if(st === 'Proposta enviada') return 'Proposta enviada';
+  return 'Em orçamento';
+}
+function prospPub(x, sit){
+  const o = {}; PR_CAMPOS.forEach(k => { if(k !== 'historico') o[k] = x[k]; });
+  o.etapa = etapaProsp(x, sit); o.etapaManual = x.etapa; o.situacao = x.protocolo ? (sit[x.protocolo] || '') : ''; o.hist = x.hist.slice(-60);
+  return o;
+}
+function sitAtual(){ const s = {}; andamento().forEach(a => { s[a.numero] = a.status; }); return s; }
+const verTodos = u => u.perfil === 'Admin' || u.perfil === 'Gestor';
+function prospLista(u){
+  const sit = sitAtual(), L = lerProsp().filter(x => verTodos(u) || x.codigo === u.codigo);
+  return {ok:true, etapas:PR_ETAPAS, todas:PR_TODAS, origens:PR_ORIGENS, todos:verTodos(u), itens:L.map(x => prospPub(x, sit))};
+}
+function prospSalvar(u, p){
+  let d = {}; try{ d = typeof p.dados === 'string' ? JSON.parse(p.dados) : (p.dados || {}); }catch(e){ throw new Error('Dados inválidos'); }
+  const txt = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 200);
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    const sh = abaProsp(), em = agora(), L = lerProsp(), sit = sitAtual();
+    let x = p.id ? L.find(o => o.id === String(p.id)) : null;
+    if(p.id && !x) throw new Error('Cliente não encontrado (pode ter sido excluído)');
+    if(x && x.codigo !== u.codigo && !verTodos(u)) throw new Error('Este cliente é de outro consultor');
+    const novo = !x;
+    if(novo){
+      if(L.filter(o => o.codigo === u.codigo).length >= 2000) throw new Error('Limite de 2000 clientes na prospecção');
+      x = {id:'P' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), codigo:u.codigo, consultor:u.nome, criado:em, hist:[], etapa:PR_ETAPAS[0], protocolo:''};
+    }
+    const antes = etapaProsp(x, sit);
+    ['cliente','propriedade','telefone','email','municipio','cultura','area','sistema','origem','temperatura','valor','previsao','proxContato','proxAcao','motivo']
+      .forEach(k => { if(d[k] !== undefined) x[k] = txt(d[k], k === 'proxAcao' || k === 'motivo' ? 300 : 120); });
+    if(d.obs !== undefined) x.obs = String(d.obs || '').slice(0, 5000);
+    if(!txt(x.cliente)) throw new Error('Informe o nome do cliente');
+    if(d.etapa !== undefined){
+      const e = String(d.etapa);
+      if(PR_ETAPAS.indexOf(e) < 0 && e !== 'Perdido' && e !== 'Adiado') throw new Error('Etapa inválida: ' + e);
+      if(x.protocolo && e !== x.etapa) throw new Error('Este cliente já tem o protocolo ' + x.protocolo + ': a etapa segue a situação do protocolo');
+      x.etapa = e;
+    }
+    if(d.codigo !== undefined && normCod(d.codigo) !== x.codigo){              // repassar para outro consultor (Gestor/Admin)
+      if(!verTodos(u)) throw new Error('Só o Gestor ou o Admin repassa clientes');
+      const c = consultores().find(o => o.codigo === normCod(d.codigo) && o.ativo); if(!c) throw new Error('Consultor não encontrado');
+      x.hist.push({em:em, por:u.nome, tipo:'repasse', txt:'Repassado de ' + x.consultor + ' para ' + c.nome});
+      x.codigo = c.codigo; x.consultor = c.nome;
+    }
+    const depois = etapaProsp(x, sit);
+    if(novo) x.hist.push({em:em, por:u.nome, tipo:'criado', txt:'Cadastrado em ' + depois});
+    else if(antes !== depois) x.hist.push({em:em, por:u.nome, tipo:'etapa', de:antes, para:depois, txt:depois === 'Perdido' && x.motivo ? 'Motivo: ' + x.motivo : ''});
+    if(d.contato) x.hist.push({em:em, por:u.nome, tipo:'contato', txt:String(d.contato).slice(0, 1000)});
+    x.atual = em; if(x.hist.length > 200) x.hist = x.hist.slice(-200);
+    gravarProsp(sh, x);
+    return {ok:true, item:prospPub(x, sit)};
+  } finally { lock.releaseLock(); }
+}
+function gravarProsp(sh, x){
+  if(!x.row) x.row = sh.getLastRow() + 1;
+  const v = PR_CAMPOS.map(k => k === 'historico' ? JSON.stringify(x.hist || []) : seguro(x[k] || ''));
+  sh.getRange(x.row, 1, 1, CAB_PR.length).setNumberFormat('@').setValues([v]);
+}
+function prospExcluir(u, p){
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try{
+    const x = lerProsp().find(o => o.id === String(p.id || ''));
+    if(!x) throw new Error('Cliente não encontrado');
+    if(x.codigo !== u.codigo && u.perfil !== 'Admin') throw new Error('Só o dono ou o Admin exclui este cliente');
+    if(x.protocolo) throw new Error('Este cliente já virou o protocolo ' + x.protocolo + ' — marque como Perdido em vez de excluir');
+    abaProsp().deleteRow(x.row);
+    return {ok:true};
+  } finally { lock.releaseLock(); }
+}
+/* chamado pelo salvar(): o 1º envio do protocolo gerado a partir de um cliente da prospecção liga os dois */
+function prospVincular(id, numero, u){
+  try{
+    const sh = abaProsp(), x = lerProsp().find(o => o.id === String(id || ''));
+    if(!x || x.protocolo) return;
+    x.protocolo = numero; x.atual = agora();
+    x.hist.push({em:x.atual, por:u ? u.nome : '', tipo:'protocolo', txt:'Protocolo ' + numero + ' gerado — agora a etapa segue o orçamento'});
+    gravarProsp(sh, x);
+  }catch(e){}
+}
+/* resumo para a Gestão (todos os consultores) */
+function prospPainel(){
+  const sit = sitAtual();
+  return lerProsp().map(x => ({id:x.id, codigo:x.codigo, consultor:x.consultor, cliente:x.cliente, municipio:x.municipio, area:x.area, valor:x.valor,
+    temperatura:x.temperatura, origem:x.origem, criado:x.criado, atual:x.atual, proxContato:x.proxContato, protocolo:x.protocolo, etapa:etapaProsp(x, sit), motivo:x.motivo}));
+}
+
 /* ---------- v13: ZERAR o banco (só Admin): backup → limpa as abas → arquivos e pastas para a lixeira do Drive ---------- */
 function limparAba(sh){
   const n = sh.getLastRow(); if(n < 2) return 0;
@@ -415,7 +542,7 @@ function zerar(u, p){
   try{
     const ss = planilha(), tz = Session.getScriptTimeZone();
     const bk = DriveApp.getFileById(ss.getId()).makeCopy(ss.getName() + ' - antes de zerar ' + Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH-mm'), subpasta('Backups'));
-    const abas = [ABA_P, ABA_A, ABA_F, ABA_T].concat(String(p.notas) === 'true' ? [ABA_NT] : []), linhasApagadas = {};
+    const abas = [ABA_P, ABA_A, ABA_F, ABA_T, ABA_PR].concat(String(p.notas) === 'true' ? [ABA_NT] : []), linhasApagadas = {};
     abas.forEach(nm => { const sh = ss.getSheetByName(nm); if(sh) linhasApagadas[nm] = limparAba(sh); });
     let arquivos = 0, pastas = 0;
     { const it = subpasta('Dados').getFiles(); while(it.hasNext()){ it.next().setTrashed(true); arquivos++; } }
@@ -526,7 +653,8 @@ function painel(u){
     andamento: andamento(),
     linhas: linhas().map(l => ({numero:l.numero, rev:l.rev, consultor:l.consultor, codigo:l.codigo, cliente:l.cliente, propriedade:l.propriedade,
       municipio:l.municipio, area:l.area, tipo:l.tipo, data:l.data, salvo:l.salvo, modalidade:l.modalidade, cultura:l.cultura, sistema:l.sistema,
-      link: adm ? l.link : ''}))};
+      link: adm ? l.link : ''})),
+    prosp: prospPainel()};                                                     // v14
 }
 function mudarStatus(p, u){
   const numero = traduzir(p.numero), st = String(p.status || '').trim();
