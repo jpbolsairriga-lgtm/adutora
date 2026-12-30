@@ -31,6 +31,13 @@ header .numtag.on{display:inline-block}
 .mlIt b{color:var(--azul);letter-spacing:.03em}.mlIt span{font-size:.86rem}.mlIt small{color:var(--sub);font-size:.75rem}
 #numInfo{font-size:.86rem;margin-bottom:10px;padding:8px 10px;border-radius:8px;background:#f5f8fa}
 header .ver{font-size:.7rem;background:rgba(255,255,255,.18);border-radius:10px;padding:2px 8px;font-weight:700}
+/* v1.39: buscar atualizações — gira enquanto verifica, pisca verde quando há versão nova */
+@keyframes atuGira{to{transform:rotate(360deg)}}
+@keyframes atuPulsa{0%,100%{box-shadow:0 0 0 0 rgba(102,187,106,.75)}50%{box-shadow:0 0 0 7px rgba(102,187,106,0)}}
+header #btnAtu .ai{display:inline-block}
+header #btnAtu.gira .ai{animation:atuGira .8s linear infinite}
+header #btnAtu.novo{background:#2e7d32;border-color:#81c784;font-weight:700;animation:atuPulsa 1.8s ease-in-out infinite}
+@media(max-width:700px){header #btnAtu:not(.novo) .al{display:none}}
 header .sp{flex:1}
 header button, header #btnAjuda{text-decoration:none;background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:5px 10px;font-size:.8rem;cursor:pointer}
 header button:hover, header #btnAjuda:hover{background:rgba(255,255,255,.28)}
@@ -514,6 +521,7 @@ body[data-v="notas"] #vNotas{display:block}
   <img class="hlogo360" src="irriga360-marca.png" alt="Irriga 360">
   <h1 class="sr">Irriga 360</h1><span class="ver" id="verTag"></span><span class="numtag" id="numTag"></span>
   <span class="sp"></span>
+  <button id="btnAtu" title="Buscar atualizações do Irriga 360"><span class="ai">&#8635;</span> <span class="al">Atualizações</span></button>
   <a id="btnAjuda" href="ajuda.html" target="_blank" rel="noopener" title="Ajuda e tutoriais de cada usuário">&#10067; Ajuda</a>
   <button id="btnHome" title="Voltar à tela inicial (o protocolo aberto continua guardado)">&#8962; Início</button>
   <button id="btnMeus" class="soApp" title="Abrir um protocolo já enviado (planilha online)" style="display:none">Meus protocolos</button>
@@ -721,9 +729,10 @@ body[data-v="notas"] #vNotas{display:block}
    v1.35 2026-12-29 tela inicial mais leve: Usuários, Gerenciar Arquivos e Modo Ensaio foram para dentro da Gestão
    v1.36 2026-12-29 PROSPECÇÃO (script v14): funil de vendas do consultor (etapas, temperatura, valor, próximo contato, histórico),
                     vira protocolo com um clique e passa a seguir a situação do orçamento; Gestão ganha o funil comercial
+   v1.39 2026-12-30 Botão Atualizações no topo: confere a versão publicada ao abrir, a cada 30 min e ao voltar ao app; pisca verde "Atualizar para vX" quando há versão nova
    v1.38 2026-12-29 Trava da validação: antes da aprovação, anexo da projetista pela conversa fica interno e o gerente é avisado; aviso "Orçamento pronto? use Enviar para validação"; fluxograma.html (quem faz/quem é avisado) (script v15)
    v1.37 2026-12-29 Gestão abre em cartões (Painel de Gestão, Usuários, Gerenciar Arquivos, Modo Ensaio); apresentação com trilha sonora */
-const APP_VERSION = 'v1.38';
+const APP_VERSION = 'v1.39';
 const MAPS_KEY = 'AIzaSyD9gjUQfQroOs5tvObcqESlB6Wb9YKMoaw';
 const STORE = 'protocolo_bi_v1';
 document.getElementById('verTag').textContent = APP_VERSION;
@@ -4371,6 +4380,44 @@ function prFunilGestao(){
   return `<div class="gcard gwide"><h3>Funil comercial (prospecção &rarr; venda) <small style="font-weight:400;color:var(--sub)">· ${at.length} ativo(s) · potencial ${fmtRS(at.reduce((s,x)=>s+num(x.valor),0))||'R$ 0'} · ponderado ${fmtRS(pond)||'R$ 0'}${atr?` · <b style="color:#c62828">${atr} contato(s) atrasado(s)</b>`:''}</small></h3>
     <div class="graf" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:6px"><div>${barrasHTML(cols, v=>String(v))}</div><div><h3 style="font-size:.85rem">Ativos por consultor</h3>${barrasHTML(porC.map(c=>[c.n,c.a,fmtRS(c.v)]), v=>String(v))}</div></div></div>`;
 }
+
+/* ======================= v1.39: ATUALIZAÇÕES =======================
+   O app já busca a versão nova ao abrir (sw.js: internet primeiro). Isto cobre o app que fica aberto em segundo
+   plano por dias: confere o protocolo.html publicado ao abrir, a cada 30 min e quando o app volta para a frente.
+   Achou versão nova → botão verde piscando "Atualizar para vX". Atualizar NÃO desregistra o service worker
+   (as notificações dependem dele) e preserva o cache de configuração das notificações. */
+const ATU={nova:null, t:0, ocup:false};
+const verDoHtml=h=>{ const m=/const APP_VERSION = '([^']+)'/.exec(h); return m?m[1]:null; };
+function atuBotao(){ const b=$('btnAtu'); if(!b) return;
+  b.classList.toggle('novo', !!ATU.nova); b.classList.toggle('gira', ATU.ocup);
+  b.querySelector('.ai').innerHTML = ATU.nova ? '&#11015;&#65039;' : '&#8635;';
+  b.querySelector('.al').textContent = ATU.ocup ? 'Verificando…' : ATU.nova ? 'Atualizar para '+ATU.nova : 'Atualizações';
+  b.title = ATU.nova ? 'Nova versão '+ATU.nova+' disponível (você está na '+APP_VERSION+') — toque para atualizar' : 'Buscar atualizações do Irriga 360 (versão atual '+APP_VERSION+')'; }
+async function buscarAtualizacao(silencioso){
+  if(!location.protocol.startsWith('http') || window.ENSAIO || ATU.ocup) return null;
+  ATU.ocup=!silencioso; ATU.t=Date.now(); atuBotao();
+  try{
+    try{ const reg=await navigator.serviceWorker?.getRegistration(); if(reg) reg.update().catch(()=>{}); }catch(e){}
+    const r=await fetch(location.pathname+'?_atu='+Date.now(), {cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status);
+    const v=verDoHtml(await r.text());
+    ATU.nova = v && v!==APP_VERSION ? v : null;
+    if(!silencioso) toast(ATU.nova ? '&#11015;&#65039; Nova versão <b>'+esc(ATU.nova)+'</b> disponível — toque no botão verde para atualizar.' : '&#10003; Você já está na versão mais recente ('+APP_VERSION+').');
+  }catch(e){ if(!silencioso) toast('Não foi possível verificar agora — confira a internet.', true); }
+  ATU.ocup=false; atuBotao(); return ATU.nova;
+}
+async function aplicarAtualizacao(){
+  const ok=await perguntar('Atualizar o Irriga 360', `<p style="font-size:.92rem">Instalar a versão <b>${esc(ATU.nova)}</b> (você está na ${APP_VERSION})?</p><p class="dica" style="margin-top:8px">O app recarrega. Protocolo em edição fica guardado; só uma mensagem que você estiver digitando e ainda não enviou se perde.</p>`, ()=>true);
+  if(!ok) return;
+  toast('&#11015;&#65039; Atualizando…');
+  try{ await fetch(location.pathname, {cache:'reload'}); }catch(e){}                                   // renova o cache do navegador
+  try{ const ks=await caches.keys(); await Promise.all(ks.filter(k=>/^protocolo-bi-v/.test(k)).map(k=>caches.delete(k))); }catch(e){}   // mantém protocolo-bi-cfg
+  try{ const reg=await navigator.serviceWorker?.getRegistration(); if(reg) await reg.update(); }catch(e){}
+  location.reload();
+}
+if($('btnAtu')) $('btnAtu').onclick=()=>ATU.nova ? aplicarAtualizacao() : buscarAtualizacao(false);
+setTimeout(()=>buscarAtualizacao(true), 5000);
+setInterval(()=>{ if(!document.hidden) buscarAtualizacao(true); }, 30*60*1000);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-ATU.t > 5*60*1000) buscarAtualizacao(true); });
 
 /* ======================= INÍCIO ======================= */
 if(/^#p=/.test(location.hash)){ PEND_ABRIR=decodeURIComponent(location.hash.slice(3)); try{ history.replaceState(null, '', location.pathname+location.search); }catch(e){} }
